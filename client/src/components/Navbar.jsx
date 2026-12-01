@@ -105,15 +105,15 @@ export const Navbar = () => {
 
             <div className="flex flex-col items-start text-left leading-none">
 
-              <span className="navbar-logo-anmol font-serif text-[13px] sm:text-[16px] xl:text-[17px] font-semibold tracking-wide text-[#292929] leading-tight whitespace-nowrap">
+              <span className="navbar-logo-anmol font-serif text-[15px] sm:text-[18px] xl:text-[19px] font-semibold tracking-wide text-[#292929] leading-tight whitespace-nowrap">
                 Anmol
               </span>
 
-              <span className="navbar-logo-videography font-serif text-[17px] sm:text-[23px] xl:text-[25px] font-bold tracking-tight text-[#98721F] leading-none mt-0.5 whitespace-nowrap">
+              <span className="navbar-logo-videography font-serif text-[20px] sm:text-[26px] xl:text-[28px] font-bold tracking-tight text-[#98721F] leading-none mt-0.5 whitespace-nowrap">
                 Videography
               </span>
 
-              <span className="mt-1 text-[7.5px] sm:text-[9px] tracking-[0.14em] sm:tracking-[0.18em] uppercase text-charcoal-500 font-sans leading-none whitespace-nowrap">
+              <span className="mt-1 text-[8px] sm:text-[9.5px] tracking-[0.14em] sm:tracking-[0.18em] uppercase text-charcoal-500 font-sans leading-none whitespace-nowrap">
                 Wedding Studio &amp; Management
               </span>
 
@@ -460,29 +460,29 @@ export const Navbar = () => {
               MOBILE HEADER
           ====================================================== */}
 
-          <div className="flex lg:hidden items-center gap-0 sm:gap-2 ml-auto">
+          <div className="flex lg:hidden items-center gap-0.5 sm:gap-2 ml-auto shrink-0">
 
             <a
               href={whatsappUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="p-2 rounded-full text-[#00c853] hover:bg-green-50"
+              className="shrink-0 w-9 h-9 flex items-center justify-center rounded-full bg-[#00c853] hover:bg-[#00b84f] shadow-sm"
               aria-label="Chat with Anmol VideoGraphy on WhatsApp"
               title="Chat on WhatsApp"
             >
               <img
                 src="/whatsapp.png"
                 alt="WhatsApp"
-                width="22"
-                height="22"
-                className="w-[22px] h-[22px] object-contain"
+                width="20"
+                height="20"
+                className="w-5 h-5 max-w-5 max-h-5 shrink-0 object-contain"
               />
             </a>
 
             <button
               type="button"
               onClick={toggleTheme}
-              className="theme-toggle-btn p-2 rounded-full text-charcoal-800"
+              className="theme-toggle-btn shrink-0 p-1.5 sm:p-2 rounded-full text-charcoal-800"
               aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
             >
               {isDark ? <Sun className="w-5 h-5 text-amber-400" /> : <Moon className="w-5 h-5" />}
@@ -494,7 +494,7 @@ export const Navbar = () => {
                 onClick={() =>
                   setIsUserMenuOpen((previous) => !previous)
                 }
-                className="p-2 text-charcoal-800"
+                className="shrink-0 p-1.5 sm:p-2 text-charcoal-800"
                 aria-label="Account"
               >
                 <UserCircle className="w-6 h-6" />
@@ -508,7 +508,7 @@ export const Navbar = () => {
                 onClick={() =>
                   navigate('/admin/dashboard?tab=notifications')
                 }
-                className="relative p-2 text-charcoal-700"
+                className="relative shrink-0 p-1.5 sm:p-2 text-charcoal-700"
                 aria-label="Notifications"
               >
 
