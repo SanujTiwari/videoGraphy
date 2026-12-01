@@ -44,8 +44,8 @@ function requireRole(allowedRoles) {
         next();
     };
 }
-function generateToken(payload) {
-    return jsonwebtoken.sign(payload, getSecret(), { expiresIn: '7d' });
+function generateToken(payload, expiresIn = '7d') {
+    return jsonwebtoken.sign(payload, getSecret(), { expiresIn });
 }
 
 module.exports = { authenticateToken, requireRole, generateToken, verifySession, getSecret };

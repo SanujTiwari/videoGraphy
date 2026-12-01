@@ -8,8 +8,8 @@ these values. Set `VITE_API_URL` in the client to the backend origin when it
 is not `http://localhost:5000`.
 
 The server refuses to start without a sufficiently long `JWT_SECRET`. Changing
-this secret invalidates existing sessions and outstanding verification codes.
-No verification code is logged or returned in API responses. Real delivery
+this secret invalidates existing sessions and outstanding reset tokens.
+No reset or confirmation token is logged or returned in API responses. Real delivery
 requires a working Resend configuration.
 
 Schema and seed operations are staging-only in this application. Keep the

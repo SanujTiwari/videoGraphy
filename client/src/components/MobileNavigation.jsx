@@ -1,31 +1,59 @@
 import { Link, useLocation } from 'react-router-dom';
-import { CalendarDays, Camera, Home, LayoutDashboard, Settings } from 'lucide-react';
+import { Bell, CalendarDays, Camera, Home, LayoutDashboard, Settings, User } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useNotifications } from '../context/NotificationContext';
 
 export function MobileNavigation() {
-    const { user } = useAuth();
-    const location = useLocation();
-    if (!user) return null;
-    const isAdmin = user.role === 'owner' || user.role === 'manager';
-    const items = isAdmin ? [
-        ['Dashboard', '/admin/dashboard?tab=overview', LayoutDashboard, 'overview'],
-        ['Bookings', '/admin/dashboard?tab=bookings', CalendarDays, 'bookings'],
-        ['Availability', '/admin/dashboard?tab=availability', CalendarDays, 'availability'],
-        ['Gallery', '/admin/dashboard?tab=photos', Camera, 'photos'],
-        ['Settings', '/admin/dashboard?tab=settings', Settings, 'settings'],
-    ] : [
-        ['Home', '/', Home],
-        ['Portfolio', '/portfolio', Camera],
-        ['Bookings', '/portal', CalendarDays],
-    ];
-    const currentTab = new URLSearchParams(location.search).get('tab') || 'overview';
-    return <nav aria-label="Mobile navigation" className="fixed inset-x-0 bottom-0 z-40 flex border-t border-blue-100 bg-white shadow-lg pb-[env(safe-area-inset-bottom)] md:hidden">
-        {items.map(([label, to, Icon, tab]) => {
-            const active = tab ? location.pathname === '/admin/dashboard' && currentTab === tab : location.pathname === to;
-            return <Link key={label} to={to} aria-current={active ? 'page' : undefined}
-                className={`flex min-h-14 flex-1 flex-col items-center justify-center gap-1 text-[10px] ${active ? 'text-blue-700 font-bold' : 'text-slate-600'}`}>
-                <Icon className="h-5 w-5" aria-hidden="true"/><span>{label}</span>
-            </Link>;
-        })}
-    </nav>;
+  const { user } = useAuth();
+  const { unreadCount } = useNotifications();
+  const location = useLocation();
+
+  if (!user) return null;
+
+  const isAdmin = user.role === 'owner' || user.role === 'manager' || user.role === 'admin';
+  const currentTab = new URLSearchParams(location.search).get('tab');
+
+  const items = isAdmin
+    ? [
+        { label: 'Dashboard', to: '/admin/dashboard?tab=overview', Icon: LayoutDashboard, active: location.pathname === '/admin/dashboard' && (!currentTab || currentTab === 'overview') },
+        { label: 'Bookings', to: '/admin/dashboard?tab=bookings', Icon: CalendarDays, active: location.pathname === '/admin/dashboard' && currentTab === 'bookings' },
+        { label: 'Gallery', to: '/admin/dashboard?tab=photos', Icon: Camera, active: location.pathname === '/admin/dashboard' && currentTab === 'photos' },
+        { label: 'Alerts', to: '/admin/dashboard?tab=notifications', Icon: Bell, badge: unreadCount, active: location.pathname === '/admin/dashboard' && currentTab === 'notifications' },
+        { label: 'Settings', to: '/admin/dashboard?tab=settings', Icon: Settings, active: location.pathname === '/admin/dashboard' && currentTab === 'settings' },
+      ]
+    : [
+        { label: 'Home', to: '/', Icon: Home, active: location.pathname === '/' },
+        { label: 'Bookings', to: '/portal?tab=bookings', Icon: CalendarDays, active: location.pathname === '/portal' && (!currentTab || currentTab === 'bookings') },
+        { label: 'Gallery', to: '/portfolio', Icon: Camera, active: location.pathname === '/portfolio' },
+        { label: 'Updates', to: '/portal?tab=notifications', Icon: Bell, active: location.pathname === '/portal' && currentTab === 'notifications' },
+        { label: 'Profile', to: '/portal?tab=profile', Icon: User, active: location.pathname === '/portal' && currentTab === 'profile' },
+      ];
+
+  return (
+    <nav
+      aria-label="Mobile navigation"
+      className="fixed inset-x-0 bottom-0 z-40 flex border-t border-gold-200/70 bg-white/95 backdrop-blur-md shadow-[0_-4px_20px_rgba(0,0,0,0.06)] pb-[env(safe-area-inset-bottom)] md:hidden"
+    >
+      {items.map(({ label, to, Icon, badge, active }) => (
+        <Link
+          key={label}
+          to={to}
+          aria-current={active ? 'page' : undefined}
+          className={`relative flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 px-1 text-[10px] transition-colors ${
+            active ? 'text-gold-700 font-bold' : 'text-charcoal-600 hover:text-charcoal-900'
+          }`}
+        >
+          <span className="relative inline-flex items-center justify-center">
+            <Icon className={`h-5 w-5 ${active ? 'stroke-[2.25]' : ''}`} aria-hidden="true" />
+            {badge > 0 && (
+              <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-red-600 text-white text-[9px] font-bold flex items-center justify-center leading-none">
+                {badge > 99 ? '99+' : badge}
+              </span>
+            )}
+          </span>
+          <span className="truncate max-w-full">{label}</span>
+        </Link>
+      ))}
+    </nav>
+  );
 }

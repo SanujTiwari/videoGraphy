@@ -456,48 +456,141 @@ export const AvailabilityManager = () => {
     </div>);
 };
 
-// ---------- Admin settings: change email / backup email with OTP ----------
-const EmailChanger = ({ field, title, current }) => {
-    const { saveLogin } = useAuth();
+// ---------- Admin settings: Admin Account, Change Email (5-step), Change Password, Studio & Cloudinary ----------
+const AdminAccountSection = () => {
+    const { user, saveLogin, logout } = useAuth();
     const [newEmail, setNewEmail] = useState('');
-    const [otp, setOtp] = useState('');
-    const [sent, setSent] = useState(false);
-    const [message, setMessage] = useState('');
+    const [currentPasswordForEmail, setCurrentPasswordForEmail] = useState('');
+    const [pending, setPending] = useState(null);
+    const [emailMsg, setEmailMsg] = useState('');
+    const [emailErr, setEmailErr] = useState('');
+    const [busyEmail, setBusyEmail] = useState(false);
 
-    const sendOtp = async (e) => {
-        e.preventDefault();
-        setMessage('');
-        try {
-            const data = await apiRequest('/auth/admin/change-email', { method: 'POST', body: JSON.stringify({ field, new_email: newEmail }) });
-            setSent(true);
-            setMessage(data.message);
-        } catch (err) {
-            setMessage(err.message);
+    const [currentPassword, setCurrentPassword] = useState('');
+    const [newPassword, setNewPassword] = useState('');
+    const [confirmPassword, setConfirmPassword] = useState('');
+    const [pwMsg, setPwMsg] = useState('');
+    const [pwErr, setPwErr] = useState('');
+
+    useEffect(() => {
+        if (user?.role === 'owner') {
+            apiRequest('/auth/admin/email-change/status')
+                .then((d) => setPending(d.pending || null))
+                .catch(() => {});
         }
-    };
+    }, [user?.role]);
 
-    const confirm = async (e) => {
+    const requestEmailChange = async (e) => {
         e.preventDefault();
+        setEmailMsg('');
+        setEmailErr('');
+        setBusyEmail(true);
         try {
-            const data = await apiRequest('/auth/admin/confirm-email', { method: 'POST', body: JSON.stringify({ field, new_email: newEmail, otp }) });
-            saveLogin(data);
-            setSent(false);
+            const data = await apiRequest('/auth/admin/email-change/request', {
+                method: 'POST',
+                body: JSON.stringify({ new_email: newEmail.trim(), current_password: currentPasswordForEmail }),
+            });
+            setPending(data.pending || null);
             setNewEmail('');
-            setOtp('');
-            setMessage(data.message);
+            setCurrentPasswordForEmail('');
+            setEmailMsg(data.message);
         } catch (err) {
-            setMessage(err.message);
+            setEmailErr(err.message);
+        } finally {
+            setBusyEmail(false);
         }
     };
 
-    return (<form onSubmit={sent ? confirm : sendOtp} className={`${box} space-y-3`}>
-      <h3 className="font-serif font-bold">{title}</h3>
-      <p className="text-sm text-charcoal-600">Current: <b>{current || 'Not set'}</b></p>
-      <input required type="email" disabled={sent} className={input} placeholder="New email" value={newEmail} onChange={(e) => setNewEmail(e.target.value)}/>
-      {sent && <input required maxLength={6} className={input} placeholder="OTP sent to the new email" value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ''))}/>}
-      <button className={button}>{sent ? 'Verify & save' : 'Send OTP'}</button>
-      {message && <p className="text-sm text-charcoal-600">{message}</p>}
-    </form>);
+    const cancelEmailChange = async () => {
+        setEmailMsg('');
+        setEmailErr('');
+        try {
+            const data = await apiRequest('/auth/admin/email-change/cancel', { method: 'POST' });
+            setPending(null);
+            setEmailMsg(data.message);
+        } catch (err) {
+            setEmailErr(err.message);
+        }
+    };
+
+    const changePassword = async (e) => {
+        e.preventDefault();
+        setPwMsg('');
+        setPwErr('');
+        if (newPassword.length < 8) return setPwErr('New password must be at least 8 characters.');
+        if (newPassword !== confirmPassword) return setPwErr('Passwords do not match.');
+        try {
+            const data = await apiRequest('/auth/change-password', {
+                method: 'POST',
+                body: JSON.stringify({ current_password: currentPassword, new_password: newPassword, confirm_password: confirmPassword }),
+            });
+            saveLogin(data);
+            setCurrentPassword('');
+            setNewPassword('');
+            setConfirmPassword('');
+            setPwMsg(data.message);
+        } catch (err) {
+            setPwErr(err.message);
+        }
+    };
+
+    return (
+        <div className="grid lg:grid-cols-2 gap-6">
+            <div className={`${box} space-y-4`}>
+                <div className="flex items-start justify-between gap-3">
+                    <div>
+                        <h3 className="font-serif font-bold text-lg">Admin Account</h3>
+                        <p className="text-xs text-charcoal-500">Role: <span className="capitalize font-semibold">{user.role}</span> &bull; {user.full_name}</p>
+                    </div>
+                    <button type="button" onClick={logout} className="px-3.5 py-1.5 rounded-full border border-red-300 text-red-600 text-xs font-semibold hover:bg-red-50">
+                        Logout
+                    </button>
+                </div>
+                <div className="rounded-xl bg-ivory-100 border border-gold-200 px-4 py-3 text-sm">
+                    <p className="text-xs uppercase tracking-wider text-charcoal-500 font-semibold">Registered Admin Email</p>
+                    <p className="font-semibold text-charcoal-900 mt-0.5">{user.email}</p>
+                </div>
+
+                {user.role === 'owner' && (
+                    <form onSubmit={requestEmailChange} className="space-y-3 pt-2 border-t border-gold-200/60">
+                        <h4 className="font-serif font-bold text-sm">Change Admin Email</h4>
+                        <p className="text-xs text-charcoal-600">
+                            Requires your current password, approval from your current email (YES/NO), and verification of the new email.
+                        </p>
+                        {pending ? (
+                            <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs space-y-2">
+                                <p className="font-semibold text-amber-900">
+                                    Pending change to <span className="underline">{pending.new_email}</span> ({pending.status === 'pending_old_approval' ? 'awaiting current-email YES/NO approval' : 'awaiting new-email verification'})
+                                </p>
+                                <button type="button" onClick={cancelEmailChange} className="px-3 py-1.5 rounded-full border border-amber-400 text-amber-900 font-semibold hover:bg-amber-100">
+                                    Cancel Pending Request
+                                </button>
+                            </div>
+                        ) : (
+                            <>
+                                <input required type="email" className={input} placeholder="New administrator email" value={newEmail} onChange={(e) => setNewEmail(e.target.value)} disabled={busyEmail}/>
+                                <input required type="password" className={input} placeholder="Current administrator password" value={currentPasswordForEmail} onChange={(e) => setCurrentPasswordForEmail(e.target.value)} disabled={busyEmail}/>
+                                <button disabled={busyEmail} className={button}>{busyEmail ? 'Sending confirmation...' : 'Request Email Change'}</button>
+                            </>
+                        )}
+                        {emailErr && <p className="text-xs text-red-600">{emailErr}</p>}
+                        {emailMsg && <p className="text-xs text-green-700">{emailMsg}</p>}
+                    </form>
+                )}
+            </div>
+
+            <form onSubmit={changePassword} className={`${box} space-y-3`}>
+                <h3 className="font-serif font-bold text-lg">Change Password</h3>
+                <p className="text-xs text-charcoal-600">Updating your password revokes all other active administrator sessions.</p>
+                <input required type="password" className={input} placeholder="Current password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)}/>
+                <input required type="password" className={input} placeholder="New password (at least 8 characters)" value={newPassword} onChange={(e) => setNewPassword(e.target.value)}/>
+                <input required type="password" className={input} placeholder="Confirm new password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)}/>
+                <button className={button}>Update Password</button>
+                {pwErr && <p className="text-xs text-red-600">{pwErr}</p>}
+                {pwMsg && <p className="text-xs text-green-700">{pwMsg}</p>}
+            </form>
+        </div>
+    );
 };
 
 export const CloudinarySettings = () => {
@@ -654,17 +747,18 @@ const StudioSettings = () => {
 
 export const AdminSettings = () => {
     const { user } = useAuth();
-    if (user.role !== 'owner') return <p className="text-sm text-charcoal-600">Only the owner can change studio settings.</p>;
+    if (!['owner', 'manager'].includes(user?.role)) return <p className="text-sm text-charcoal-600">Only studio administrators can view settings.</p>;
     return (
         <div className="space-y-6">
-            <StudioSettings />
-            <div className="grid lg:grid-cols-2 gap-6">
-                <EmailChanger field="email" title="Change admin email" current={user.email}/>
-                <EmailChanger field="backup_email" title="Backup email (can also be used to log in)" current={user.backup_email}/>
-            </div>
-            <div className="grid grid-cols-1">
-                <CloudinarySettings />
-            </div>
+            <AdminAccountSection />
+            {user.role === 'owner' && (
+                <>
+                    <StudioSettings />
+                    <div className="grid grid-cols-1">
+                        <CloudinarySettings />
+                    </div>
+                </>
+            )}
         </div>
     );
 };

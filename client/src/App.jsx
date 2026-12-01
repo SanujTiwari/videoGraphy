@@ -17,6 +17,9 @@ const Portfolio = lazy(() => import('./pages/Portfolio').then((m) => ({ default:
 const Contact = lazy(() => import('./pages/Contact').then((m) => ({ default: m.Contact })));
 const Track = lazy(() => import('./pages/Track').then((m) => ({ default: m.Track })));
 const Login = lazy(() => import('./pages/Login').then((m) => ({ default: m.Login })));
+const ForgotPassword = lazy(() => import('./pages/ForgotPassword').then((m) => ({ default: m.ForgotPassword })));
+const ResetPassword = lazy(() => import('./pages/ResetPassword').then((m) => ({ default: m.ResetPassword })));
+const AdminEmailChange = lazy(() => import('./pages/AdminEmailChange').then((m) => ({ default: m.AdminEmailChange })));
 const Portal = lazy(() => import('./pages/Portal').then((m) => ({ default: m.Portal })));
 const AdminDashboard = lazy(() => import('./pages/AdminDashboard').then((m) => ({ default: m.AdminDashboard })));
 const ClientGallery = lazy(() => import('./pages/ClientGallery').then((m) => ({ default: m.ClientGallery })));
@@ -41,7 +44,7 @@ function Layout() {
     const { pathname } = useLocation();
     const { user } = useAuth();
     const isAdmin = pathname.startsWith('/admin');
-    return (<div className={`min-h-screen flex flex-col ${user ? 'pb-[calc(3.5rem+env(safe-area-inset-bottom))] md:pb-0' : ''}`}>
+    return (<div className={`min-h-screen flex flex-col ${user ? 'pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0' : ''}`}>
       <Navbar />
       <main className="flex-1">
         <Suspense fallback={<div className="py-32 text-center text-charcoal-500">Loading page…</div>}>
@@ -55,6 +58,9 @@ function Layout() {
           <Route path="/track" element={<Track />}/>
           <Route path="/gallery/client/:token" element={<ClientGallery />}/>
           <Route path="/login" element={<Login />}/>
+          <Route path="/forgot-password" element={<ForgotPassword />}/>
+          <Route path="/reset-password" element={<ResetPassword />}/>
+          <Route path="/admin/email-change" element={<AdminEmailChange />}/>
           <Route path="/portal" element={<RequireRole roles={['customer', 'owner', 'manager']}><Portal /></RequireRole>}/>
           <Route path="/admin" element={<Navigate to="/admin/dashboard" replace />} />
           <Route path="/admin/dashboard" element={<RequireRole roles={['owner', 'manager', 'admin']}><AdminDashboard /></RequireRole>}/>

@@ -216,17 +216,29 @@ CREATE TABLE IF NOT EXISTS booking_status_history (
   created_at TEXT DEFAULT to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS')
 );
 
-CREATE TABLE IF NOT EXISTS otp_codes (
+CREATE TABLE IF NOT EXISTS password_reset_tokens (
   id SERIAL PRIMARY KEY,
-  target TEXT NOT NULL,
-  purpose TEXT NOT NULL,
-  code_hash TEXT NOT NULL,
-  extra TEXT,
-  attempts INTEGER DEFAULT 0,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  token_hash TEXT NOT NULL UNIQUE,
   expires_at BIGINT NOT NULL,
+  used_at BIGINT,
   created_at BIGINT NOT NULL
 );
-ALTER TABLE otp_codes ADD COLUMN IF NOT EXISTS used_at BIGINT;
+
+CREATE TABLE IF NOT EXISTS admin_email_change_requests (
+  id SERIAL PRIMARY KEY,
+  admin_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  old_email TEXT NOT NULL,
+  new_email TEXT NOT NULL,
+  approve_token_hash TEXT NOT NULL UNIQUE,
+  reject_token_hash TEXT NOT NULL UNIQUE,
+  verify_new_token_hash TEXT UNIQUE,
+  status TEXT NOT NULL DEFAULT 'pending_old_approval',
+  expires_at BIGINT NOT NULL,
+  old_decided_at BIGINT,
+  completed_at BIGINT,
+  created_at BIGINT NOT NULL
+);
 
 CREATE TABLE IF NOT EXISTS gallery_photos (
   id SERIAL PRIMARY KEY,
@@ -439,7 +451,8 @@ async function checkSchemaReady() {
       SELECT required.table_name, required.column_name
       FROM (VALUES
         ('users', 'session_version'), ('users', 'backup_email'),
-        ('otp_codes', 'used_at'), ('packages', 'resource_reqs_json'),
+        ('password_reset_tokens', 'token_hash'), ('admin_email_change_requests', 'status'),
+        ('packages', 'resource_reqs_json'),
         ('studio_settings', 'daily_booking_capacity'), ('studio_settings', 'cloudinary_api_secret'),
         ('availability_blocks', 'block_type'), ('studio_teams', 'team_type'),
         ('booking_resource_allocations', 'resource_id'), ('gallery_photos', 'media_type'),
@@ -469,7 +482,8 @@ async function checkSchemaReady() {
         ('availability_blocks_one_team_block_uq'),
         ('availability_blocks_one_equipment_block_uq'),
         ('notifications_one_booking_request_uq'),
-        ('notification_deliveries_once_per_purpose_uq')
+        ('notification_deliveries_once_per_purpose_uq'),
+        ('admin_email_change_one_active_uq')
       ) AS required(index_name)
       WHERE NOT EXISTS (
         SELECT 1 FROM pg_indexes i

@@ -200,21 +200,13 @@ export const Navbar = () => {
                   onClick={() =>
                     setIsUserMenuOpen((previous) => !previous)
                   }
-                  className={`user-menu-button ${
+                  className={`user-menu-button !w-10 !h-10 !p-0 flex items-center justify-center ${
                     isUserMenuOpen ? 'user-menu-active' : ''
                   }`}
                   aria-label="Open account menu"
                   aria-expanded={isUserMenuOpen}
                 >
-
                   <UserCircle className="w-[22px] h-[22px]" />
-
-                  <ChevronDown
-                    className={`w-3.5 h-3.5 transition-transform duration-200 ${
-                      isUserMenuOpen ? 'rotate-180' : ''
-                    }`}
-                  />
-
                 </button>
 
 
@@ -316,7 +308,7 @@ export const Navbar = () => {
                       ) : (
                         <>
                           <Link
-                            to="/portal"
+                            to="/portal?tab=profile"
                             onClick={() => setIsUserMenuOpen(false)}
                             className="user-dropdown-item"
                           >

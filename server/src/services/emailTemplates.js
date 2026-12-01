@@ -47,40 +47,6 @@ function wrapEmailLayout({ badge, heading, bodyHtml, footerNote }) {
 </html>`;
 }
 
-function buildOtpEmailHtml(code, purpose = 'user_login') {
-  const isAdmin = String(purpose).startsWith('admin');
-  const heading = isAdmin ? 'Admin Sign-In Verification' : 'Your Verification Code';
-  const intro = isAdmin
-    ? 'Use the one-time verification code below to sign in to the Anmol VideoGraphy Studio Portal.'
-    : 'Use the one-time verification code below to sign in to your Anmol VideoGraphy account.';
-
-  const bodyHtml = `
-    <p style="margin:0 0 22px;font-size:15px;line-height:1.6;color:#4b5563;text-align:center;">${escapeHtml(intro)}</p>
-    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:0 0 22px;">
-      <tr>
-        <td align="center" style="background-color:#fcf8ee;border:1.5px dashed #c5932a;border-radius:12px;padding:22px 16px;">
-          <div style="font-size:11px;letter-spacing:2px;text-transform:uppercase;color:#9a6f14;font-weight:700;margin-bottom:10px;">Tap or Double-Click to Copy</div>
-          <div style="font-family:'SFMono-Regular',Consolas,'Liberation Mono',Menlo,monospace;font-size:36px;font-weight:700;letter-spacing:10px;color:#111111;line-height:1.2;user-select:all;-webkit-user-select:all;-moz-user-select:all;">${escapeHtml(code)}</div>
-        </td>
-      </tr>
-    </table>
-    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
-      <tr>
-        <td align="center" style="padding:10px 14px;background-color:#f9fafb;border-radius:8px;font-size:13px;color:#4b5563;">
-          This code expires in <strong style="color:#111827;">5 minutes</strong>. Never share it with anyone.
-        </td>
-      </tr>
-    </table>
-  `;
-
-  return wrapEmailLayout({
-    badge: 'Secure Verification',
-    heading,
-    bodyHtml,
-    footerNote: 'If you did not request this code, you can safely ignore this email.',
-  });
-}
-
 function buildBookingEmailHtml({ badge, heading, intro, bookingRef, rows = [], footerNote }) {
   const rowsHtml = rows
     .filter(([, value]) => value !== undefined && value !== null && String(value).trim() !== '')
@@ -121,8 +87,45 @@ function buildBookingEmailHtml({ badge, heading, intro, bookingRef, rows = [], f
   });
 }
 
+function buildActionEmailHtml({ badge, heading, paragraphs = [], highlightLabel, highlightValue, actions = [], footerNote }) {
+  const paragraphsHtml = paragraphs
+    .map((p) => `<p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#4b5563;text-align:center;">${escapeHtml(p)}</p>`)
+    .join('');
+
+  const highlightHtml = highlightValue ? `
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:0 0 20px;">
+      <tr>
+        <td align="center" style="background-color:#fcf8ee;border:1.5px dashed #c5932a;border-radius:12px;padding:16px;">
+          ${highlightLabel ? `<div style="font-size:11px;letter-spacing:2px;text-transform:uppercase;color:#9a6f14;font-weight:700;margin-bottom:6px;">${escapeHtml(highlightLabel)}</div>` : ''}
+          <div style="font-size:16px;font-weight:700;color:#111111;word-break:break-all;"><a style="color:#111111;text-decoration:none;cursor:text;">${escapeHtml(highlightValue)}</a></div>
+        </td>
+      </tr>
+    </table>
+  ` : '';
+
+  const actionsHtml = actions.length ? `
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:22px 0 8px;">
+      <tr>
+        <td align="center">
+          ${actions.map((act) => {
+            const bg = act.variant === 'danger' ? '#b91c1c' : act.variant === 'success' ? '#15803d' : '#c5932a';
+            return `<a href="${escapeHtml(act.url)}" style="display:inline-block;margin:6px 6px;padding:13px 22px;background-color:${bg};color:#ffffff;text-decoration:none;font-size:14px;font-weight:700;border-radius:9999px;">${escapeHtml(act.label)}</a>`;
+          }).join('')}
+        </td>
+      </tr>
+    </table>
+  ` : '';
+
+  return wrapEmailLayout({
+    badge,
+    heading,
+    bodyHtml: `${paragraphsHtml}${highlightHtml}${actionsHtml}`,
+    footerNote,
+  });
+}
+
 module.exports = {
   escapeHtml,
-  buildOtpEmailHtml,
   buildBookingEmailHtml,
+  buildActionEmailHtml,
 };

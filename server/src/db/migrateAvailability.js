@@ -141,6 +141,8 @@ async function migrateAvailabilitySchema() {
     ON notifications (booking_id) WHERE type = 'new_booking' AND booking_id IS NOT NULL`).run();
   await tx.prepare(`CREATE UNIQUE INDEX IF NOT EXISTS notification_deliveries_once_per_purpose_uq
     ON notification_deliveries (notification_id, purpose) WHERE purpose <> 'legacy'`).run();
+  await tx.prepare(`CREATE UNIQUE INDEX IF NOT EXISTS admin_email_change_one_active_uq
+    ON admin_email_change_requests (admin_user_id) WHERE status IN ('pending_old_approval', 'approved_pending_new_verify')`).run();
   });
 
   console.log('✅ Availability, Resource, and Cloudinary Media Schema migration completed successfully!');

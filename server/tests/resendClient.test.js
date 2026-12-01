@@ -230,13 +230,23 @@ test('Resend free-plan client handles success, 403, 100/day quota, and failed de
     }
   });
 
-  await t.test('emailTemplates builds easy-to-copy OTP HTML and escapes untrusted fields', async () => {
-    const { buildOtpEmailHtml, buildBookingEmailHtml } = require('../src/services/emailTemplates');
-    const otpHtml = buildOtpEmailHtml('301767', 'admin_login');
-    assert.match(otpHtml, /Anmol VideoGraphy/);
-    assert.match(otpHtml, /user-select:all/);
-    assert.match(otpHtml, />301767</);
-    assert.match(otpHtml, /Admin Sign-In Verification/);
+  await t.test('emailTemplates builds action/booking HTML and escapes untrusted fields', async () => {
+    const { buildActionEmailHtml, buildBookingEmailHtml } = require('../src/services/emailTemplates');
+    const actionHtml = buildActionEmailHtml({
+      badge: 'Admin Security Alert',
+      heading: 'Confirm Email Change',
+      paragraphs: ['Requested new email: newadmin@example.test'],
+      highlightLabel: 'Requested New Email',
+      highlightValue: 'newadmin@example.test',
+      actions: [
+        { label: 'YES — Approve Email Change', url: 'https://example.test/approve' },
+        { label: 'NO — Reject Email Change', url: 'https://example.test/reject', variant: 'danger' },
+      ],
+      footerNote: 'Expires in 30 minutes.',
+    });
+    assert.match(actionHtml, /Anmol VideoGraphy/);
+    assert.match(actionHtml, /YES — Approve Email Change/);
+    assert.match(actionHtml, /NO — Reject Email Change/);
 
     const bookingHtml = buildBookingEmailHtml({
       badge: 'Booking Received',
