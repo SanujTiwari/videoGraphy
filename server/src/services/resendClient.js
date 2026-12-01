@@ -127,6 +127,9 @@ async function sendSmtpEmail(payload) {
       host,
       port,
       secure: port === 465,
+      connectionTimeout: 8000,
+      greetingTimeout: 8000,
+      socketTimeout: 10000,
       auth: { user: smtpUser, pass: smtpPass },
     });
     const info = await transporter.sendMail({
@@ -147,7 +150,10 @@ async function sendSmtpEmail(payload) {
     }
     return { ok: true, id: info?.messageId || null };
   } catch (err) {
-    return classifySmtpError(err);
+    const classified = classifySmtpError(err);
+    const code = String(err?.code || '').toUpperCase();
+    const isNetworkBlock = ['ETIMEDOUT', 'ECONNREFUSED', 'ENETUNREACH', 'EHOSTUNREACH', 'ESOCKET'].includes(code);
+    return { ...classified, isNetworkBlock };
   }
 }
 
@@ -157,7 +163,11 @@ async function sendSmtpEmail(payload) {
  */
 async function sendResendEmail(payload, options = undefined) {
   if (process.env.SMTP_USER && process.env.SMTP_PASS) {
-    return sendSmtpEmail(payload);
+    const smtpRes = await sendSmtpEmail(payload);
+    if (smtpRes.ok || !smtpRes.isNetworkBlock || !process.env.RESEND_API_KEY || !process.env.EMAIL_FROM) {
+      return smtpRes;
+    }
+    // Fallback to Resend HTTPS if outbound SMTP port is blocked (e.g. Render free tier)
   }
 
   const apiKey = process.env.RESEND_API_KEY;
