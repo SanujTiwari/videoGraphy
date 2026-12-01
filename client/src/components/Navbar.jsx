@@ -105,9 +105,9 @@ export const Navbar = () => {
 
             <div className="flex flex-col leading-none">
 
-              <span className="font-serif text-[15px] sm:text-[24px] xl:text-[27px] font-bold tracking-tight text-charcoal-800 whitespace-nowrap">
+              <span className="navbar-logo-anmol font-serif text-[15px] sm:text-[24px] xl:text-[27px] font-bold tracking-tight text-[#292929] whitespace-nowrap">
                 Anmol{' '}
-                <span className="gold-gradient-text font-normal">
+                <span className="navbar-logo-videography text-[#98721F] font-normal">
                   VideoGraphy
                 </span>
               </span>

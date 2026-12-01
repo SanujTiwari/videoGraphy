@@ -1614,3 +1614,11 @@ html.dark nav[aria-label="Mobile navigation"] {
   background-color: rgba(19, 23, 32, 0.96) !important;
   border-top-color: rgba(212, 175, 55, 0.28) !important;
 }
+
+/* Navbar Logo Contrast in Dark Mode */
+html.dark .navbar-logo-anmol {
+  color: #f8fafc !important;
+}
+html.dark .navbar-logo-videography {
+  color: #fbbf24 !important;
+}
