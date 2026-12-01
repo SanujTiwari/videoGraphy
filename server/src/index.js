@@ -29,7 +29,7 @@ const galleryRoutes = require("./routes/galleryRoutes");
 const path = require("path");
 const app = express();
 const server = http.createServer(app);
-const allowedOrigins = (process.env.FRONTEND_URL || '').split(',').map((url) => url.trim()).filter(Boolean);
+const allowedOrigins = (process.env.FRONTEND_URL || '').split(',').map((url) => url.trim().replace(/\/+$/, '')).filter(Boolean);
 const corsOptions = {
     origin(origin, callback) {
         if (!origin || allowedOrigins.includes(origin) || (!allowedOrigins.length && process.env.NODE_ENV !== 'production')) {
