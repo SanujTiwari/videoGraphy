@@ -1,20 +1,20 @@
 const { Router } = require("express");
 const { db } = require("../db/database");
 const { requireRole, authenticateToken } = require("../middleware/auth");
-const { checkAvailability, APPROVED_STATUSES } = require("../services/availabilityService");
+const { checkAvailability, APPROVED_STATUSES, validDate, validTime } = require("../services/availabilityService");
 
 const router = Router();
 
 // GET /api/availability - Public availability calendar check
 router.get('/', async (req, res) => {
-    const blockedDates = await db.prepare('SELECT * FROM availability_blocks ORDER BY date ASC').all();
+    const blockedDates = await db.prepare('SELECT date, block_type, start_time, end_time FROM availability_blocks ORDER BY date ASC').all();
     const studio = await db.prepare('SELECT daily_booking_capacity FROM studio_settings LIMIT 1').get() || {};
     const maxCapacity = studio.daily_booking_capacity || 3;
 
     // Both approved and pending bookings for public transparency / capacity calculations
     const approvedMarks = APPROVED_STATUSES.map(() => '?').join(',');
     const bookedEvents = await db.prepare(`
-        SELECT id, event_date, event_start_time, event_end_time, booking_ref, event_type, package_name, booking_status
+        SELECT event_date, event_start_time, event_end_time
         FROM bookings
         WHERE booking_status IN (${approvedMarks})
         ORDER BY event_date ASC, event_start_time ASC
@@ -216,9 +216,24 @@ router.delete('/admin/equipment/:id', authenticateToken, requireRole(['owner', '
 // POST /api/availability/admin/blocks - Create manual block
 router.post('/admin/blocks', authenticateToken, requireRole(['owner', 'manager']), async (req, res) => {
     const { date, block_type, start_time, end_time, target_team_id, target_equipment_id, max_capacity, reason } = req.body;
-    if (!date) return res.status(400).json({ error: 'Date is required (YYYY-MM-DD).' });
+    if (!validDate(date)) return res.status(400).json({ error: 'Enter a valid date (YYYY-MM-DD).' });
 
     const type = block_type || 'date';
+    if (!['date', 'time_slot', 'team', 'equipment', 'capacity'].includes(type)) {
+        return res.status(400).json({ error: 'Invalid block type.' });
+    }
+    if ((type === 'time_slot' || start_time || end_time) && (!validTime(start_time) || !validTime(end_time))) {
+        return res.status(400).json({ error: 'Enter a valid start and end time.' });
+    }
+    if (type === 'team' && (!Number.isInteger(Number(target_team_id)) || Number(target_team_id) < 1)) {
+        return res.status(400).json({ error: 'Choose a valid team for this block.' });
+    }
+    if (type === 'equipment' && (!Number.isInteger(Number(target_equipment_id)) || Number(target_equipment_id) < 1)) {
+        return res.status(400).json({ error: 'Choose valid equipment for this block.' });
+    }
+    if (type === 'capacity' && (!Number.isInteger(Number(max_capacity)) || Number(max_capacity) < 0)) {
+        return res.status(400).json({ error: 'Capacity blocks require a whole-number limit of zero or more.' });
+    }
     try {
         const stmt = db.prepare(`
             INSERT INTO availability_blocks (
@@ -242,6 +257,14 @@ router.post('/admin/blocks', authenticateToken, requireRole(['owner', 'manager']
 
         return res.status(201).json({ message: `Manual block created successfully on ${date}.` });
     } catch (err) {
+        if (err.code === '23P01') {
+            const messages = {
+                time_slot: 'This time slot overlaps an existing blocked time slot.',
+                team: 'This team already has an overlapping block during the selected time.',
+                equipment: 'This equipment already has an overlapping block during the selected time.',
+            };
+            return res.status(409).json({ error: messages[type] || 'A conflicting availability block already exists for the selected schedule.' });
+        }
         return res.status(400).json({ error: err.message });
     }
 });
@@ -260,7 +283,7 @@ router.patch('/admin/settings', authenticateToken, requireRole(['owner']), async
             daily_booking_capacity = COALESCE(?, daily_booking_capacity),
             buffer_hours = COALESCE(?, buffer_hours),
             studio_timezone = COALESCE(?, studio_timezone)
-        WHERE id = 1
+        WHERE id = (SELECT id FROM studio_settings ORDER BY id LIMIT 1)
     `).run(
         daily_booking_capacity ? Number(daily_booking_capacity) : null,
         buffer_hours ? Number(buffer_hours) : null,

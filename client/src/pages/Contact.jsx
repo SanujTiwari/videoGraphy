@@ -1,8 +1,11 @@
 import React, { useState } from 'react';
-import { Phone, Mail, MapPin, MessageCircle, Clock } from 'lucide-react';
+import { Phone, Mail, MapPin, MessageCircle } from 'lucide-react';
 import { PageHeader } from '../components/PageHeader';
 import { apiRequest } from '../api';
+import { useStudioSettings } from '../context/useStudioSettings';
 export const Contact = () => {
+    const studio = useStudioSettings();
+    const whatsapp = studio?.whatsapp_number?.replace(/\D/g, '');
     const [form, setForm] = useState({ name: '', mobile: '', email: '', event_type: 'Wedding', message: '' });
     const [status, setStatus] = useState(null);
     const [sending, setSending] = useState(false);
@@ -28,13 +31,12 @@ export const Contact = () => {
       <PageHeader eyebrow="Get In Touch" title="Contact Us" subtitle="Tell us about your celebration and we will get back to you shortly."/>
       <section className="max-w-6xl mx-auto px-4 py-10 sm:py-16 grid lg:grid-cols-5 gap-8 sm:gap-10">
         <div className="lg:col-span-2 space-y-5 text-sm text-charcoal-700">
-          <div className="flex gap-3"><MapPin className="w-5 h-5 text-gold-500 shrink-0"/> Kanhachatti, Chatra, Jharkhand</div>
-          <div className="flex gap-3"><Phone className="w-5 h-5 text-gold-500 shrink-0"/> +91 8383813876</div>
-          <div className="flex gap-3"><Mail className="w-5 h-5 text-gold-500 shrink-0"/> contact@anmolvideography.com</div>
-          <div className="flex gap-3"><Clock className="w-5 h-5 text-gold-500 shrink-0"/> Mon - Sat, 10:00 AM - 7:00 PM</div>
-          <a href="https://wa.me/918383813876" target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 bg-emerald-800 text-white px-5 py-3 rounded-full font-semibold">
+          {studio?.address && <div className="flex gap-3"><MapPin className="w-5 h-5 text-gold-500 shrink-0"/> {studio.address}</div>}
+          {studio?.mobile && <div className="flex gap-3"><Phone className="w-5 h-5 text-gold-500 shrink-0"/> {studio.mobile}</div>}
+          {studio?.email && <div className="flex gap-3"><Mail className="w-5 h-5 text-gold-500 shrink-0"/> {studio.email}</div>}
+          {whatsapp && <a href={`https://wa.me/${whatsapp}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 bg-emerald-800 text-white px-5 py-3 rounded-full font-semibold">
             <MessageCircle className="w-4 h-4"/> Chat on WhatsApp
-          </a>
+          </a>}
         </div>
 
         <form onSubmit={submit} className="lg:col-span-3 bg-white border border-gold-300/40 rounded-3xl p-6 sm:p-8 shadow-sm space-y-4">

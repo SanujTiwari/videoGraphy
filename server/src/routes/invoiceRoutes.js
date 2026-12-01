@@ -45,12 +45,15 @@ router.post('/admin/generate', authenticateToken, requireRole(['owner', 'manager
     return res.json({ message: 'Invoice generated successfully', invoice_number: invoiceNumber });
 });
 // GET /api/invoices/:number/pdf - Stream PDF download
-router.get('/:number/pdf', async (req, res) => {
+router.get('/:number/pdf', authenticateToken, async (req, res) => {
     const invoiceNumber = req.params.number;
     const invoice = await db.prepare('SELECT * FROM invoices WHERE invoice_number = ?').get(invoiceNumber);
     if (!invoice)
         return res.status(404).json({ error: 'Invoice not found' });
     const booking = await db.prepare('SELECT * FROM bookings WHERE id = ?').get(invoice.booking_id);
+    if (!booking || (!['owner', 'manager'].includes(req.user.role) && booking.customer_id !== req.user.id && booking.customer_email.toLowerCase() !== req.user.email.toLowerCase())) {
+        return res.status(404).json({ error: 'Invoice not found' });
+    }
     const items = await db.prepare('SELECT * FROM booking_items WHERE booking_id = ?').all(invoice.booking_id);
     const studioSettings = await db.prepare('SELECT * FROM studio_settings LIMIT 1').get();
     const lineItems = items.map((i) => ({
@@ -79,9 +82,9 @@ router.get('/:number/pdf', async (req, res) => {
             studioSettings: {
                 name: studioSettings?.name || 'Anmol VideoGraphy',
                 tagline: studioSettings?.tagline || 'Capturing Eternal Memories with Cinematic Elegance',
-                email: studioSettings?.email || 'contact@anmolvideography.com',
-                mobile: studioSettings?.mobile || '+91 98765 43210',
-                address: studioSettings?.address || 'City Center, India',
+                email: studioSettings?.email || '',
+                mobile: studioSettings?.mobile || '',
+                address: studioSettings?.address || '',
                 cancellation_policy: studioSettings?.cancellation_policy || 'Standard studio cancellation terms apply.',
             },
         });

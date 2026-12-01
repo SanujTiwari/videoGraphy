@@ -86,7 +86,7 @@ export const Login = () => {
             setOtpSent(true);
             setOtpDigits(['', '', '', '', '', '']);
             setCooldown(60); // 60-second cooldown
-            setMessage(data.dev_otp ? `${data.message} (Test OTP: ${data.dev_otp})` : (data.message || 'Verification code sent to your email.'));
+            setMessage(data.message || 'Verification code sent to your email.');
         } catch (err) {
             setError(err.message || 'Failed to send OTP. Please try again.');
         }

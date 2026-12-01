@@ -5,7 +5,7 @@ import { PackageGrid } from '../components/PackageCard';
 import { ServiceCard } from '../components/ServiceCard';
 import { LightboxModal } from '../components/LightboxModal';
 import { useBooking } from '../context/BookingContext';
-import { apiRequest } from '../api';
+import { apiRequest, SERVER_URL } from '../api';
 
 export const Home = () => {
   const { openWizard } = useBooking();
@@ -13,47 +13,17 @@ export const Home = () => {
   const [services, setServices] = useState([]);
   const [reviews, setReviews] = useState([]);
   const [activeLightboxItem, setActiveLightboxItem] = useState(null);
+  const [portfolio, setPortfolio] = useState([]);
 
   useEffect(() => {
     apiRequest('/packages').then((d) => setPackages(d.packages || [])).catch(() => { });
     apiRequest('/services').then((d) => setServices(d.services || [])).catch(() => { });
     apiRequest('/reviews').then((d) => setReviews(d.reviews || [])).catch(() => { });
+    apiRequest('/gallery').then((d) => setPortfolio((d.photos || []).filter((p) => p.media_type !== 'video').slice(0, 4).map((p) => ({
+      id: p.id, title: p.title, category: p.category, media_type: 'photo',
+      url: p.image_url?.startsWith('http') ? p.image_url : SERVER_URL + p.image_url,
+    })))).catch((err) => console.error('Could not load portfolio:', err.message));
   }, []);
-
-  const samplePortfolio = [
-    {
-      id: 1,
-      title: 'Royal Baraat Entry at Taj Udaivilas',
-      category: 'Royal Wedding',
-      media_type: 'photo',
-      url: 'https://images.unsplash.com/photo-1519741497674-611481863552?auto=format&fit=crop&w=1200&q=80',
-      description: 'Grand royal Barat entry with traditional dhol beats and floral fireworks.',
-    },
-    {
-      id: 2,
-      title: 'Cinematic Pre-Wedding Sunset Film',
-      category: 'Pre-wedding',
-      media_type: 'photo',
-      url: 'https://images.unsplash.com/photo-1511285560929-80b456fea0bc?auto=format&fit=crop&w=1200&q=80',
-      description: 'Romantic sunset portraits at Neemrana Fort Palace.',
-    },
-    {
-      id: 3,
-      title: 'Vibrant Haldi Ceremony Rituals',
-      category: 'Haldi',
-      media_type: 'photo',
-      url: 'https://images.unsplash.com/photo-1537633552985-df8429e8048b?auto=format&fit=crop&w=1200&q=80',
-      description: 'Raw joyful candid moments as turmeric petal confetti fills the air.',
-    },
-    {
-      id: 4,
-      title: '4K Aerial Drone Venue Overview',
-      category: 'Drone Aerial',
-      media_type: 'photo',
-      url: 'https://images.unsplash.com/photo-1508614589041-895b88991e3e?auto=format&fit=crop&w=1200&q=80',
-      description: 'Stunning 4K high-altitude aerial view of wedding palace lawns.',
-    },
-  ];
 
   return (
     <div className="space-y-24 pb-16">
@@ -112,26 +82,6 @@ export const Home = () => {
             </Link>
           </div>
 
-          {/* 4 Key Milestone Statistics Badges */}
-          <div className="pt-10 grid grid-cols-2 sm:grid-cols-4 gap-6 sm:gap-8 border-t border-white/15 max-w-4xl">
-            <div>
-              <div className="font-serif text-2xl sm:text-3xl font-bold text-white tracking-tight">850+</div>
-              <div className="text-[11px] font-semibold tracking-widest uppercase text-gold-300 mt-1">Royal Weddings</div>
-            </div>
-            <div>
-              <div className="font-serif text-2xl sm:text-3xl font-bold text-white tracking-tight">15+</div>
-              <div className="text-[11px] font-semibold tracking-widest uppercase text-gold-300 mt-1">Years Experience</div>
-            </div>
-            <div>
-              <div className="font-serif text-2xl sm:text-3xl font-bold text-white tracking-tight">100%</div>
-              <div className="text-[11px] font-semibold tracking-widest uppercase text-gold-300 mt-1">Client Delight</div>
-            </div>
-            <div>
-              <div className="font-serif text-2xl sm:text-3xl font-bold text-white tracking-tight">4K UHD</div>
-              <div className="text-[11px] font-semibold tracking-widest uppercase text-gold-300 mt-1">Cinema Rig</div>
-            </div>
-          </div>
-
         </div>
       </section>
 
@@ -144,7 +94,7 @@ export const Home = () => {
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-          {samplePortfolio.map((item) => (
+          {portfolio.map((item) => (
             <div
               key={item.id}
               onClick={() => setActiveLightboxItem(item)}
@@ -165,6 +115,7 @@ export const Home = () => {
                   <h4 className="font-serif text-lg font-bold group-hover:text-gold-300 transition-colors">{item.title}</h4>
                   <p className="text-xs opacity-80 mt-1 line-clamp-2">{item.description}</p>
                 </div>
+                {portfolio.length === 0 && <p className="text-center text-sm text-charcoal-500">Our portfolio will appear here once photos are added.</p>}
               </div>
             </div>
           ))}

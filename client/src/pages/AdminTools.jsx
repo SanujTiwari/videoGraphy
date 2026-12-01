@@ -12,12 +12,14 @@ const button = 'gold-gradient-bg text-white px-5 py-2 rounded-full text-sm font-
 // ---------- Bookings per month (bar chart) ----------
 export const MonthlyChart = () => {
     const [data, setData] = useState(null);
+    const [error, setError] = useState('');
 
     useEffect(() => {
-        apiRequest('/reports/monthly').then(setData).catch(() => {});
+        apiRequest('/reports/monthly').then(setData).catch((err) => setError(err.message));
     }, []);
 
-    if (!data) return null;
+    if (error) return <p className="text-sm text-red-600">Could not load monthly bookings: {error}</p>;
+    if (!data) return <p className="text-sm text-charcoal-500">Loading monthly bookings...</p>;
     const biggest = Math.max(1, ...data.months.map((m) => m.bookings));
 
     return (<div className={box}>
@@ -121,6 +123,14 @@ export const Photos = () => {
             setPreviewUrl(null);
             return;
         }
+        if (selected.size > 10 * 1024 * 1024) {
+            setMessage('Media must be no larger than 10 MB.');
+            e.target.value = '';
+            setFile(null);
+            setPreviewUrl(null);
+            return;
+        }
+        setMessage('');
 
         // Auto detect media type
         if (selected.type.startsWith('video/')) {
@@ -388,14 +398,17 @@ export const AvailabilityManager = () => {
     const [reason, setReason] = useState('');
     const [message, setMessage] = useState('');
 
-    const load = () => apiRequest('/availability').then(setData).catch(() => {});
+    const load = () => apiRequest('/availability/admin/overview').then((result) => setData({
+        blocked_dates: result.blocks,
+        booked_events: result.bookings.filter((booking) => ['confirmed', 'in_progress', 'editing', 'album_production', 'ready_for_delivery', 'completed'].includes(booking.booking_status)),
+    })).catch((err) => setMessage(err.message));
     useEffect(() => { load(); }, []);
 
     const block = async (e) => {
         e.preventDefault();
         setMessage('');
         try {
-            await apiRequest('/availability/admin/block', { method: 'POST', body: JSON.stringify({ date, reason }) });
+            await apiRequest('/availability/admin/blocks', { method: 'POST', body: JSON.stringify({ date, reason }) });
             setDate('');
             setReason('');
             load();
@@ -405,8 +418,12 @@ export const AvailabilityManager = () => {
     };
 
     const unblock = async (id) => {
-        await apiRequest(`/availability/admin/block/${id}`, { method: 'DELETE' });
-        load();
+        try {
+            await apiRequest(`/availability/admin/blocks/${id}`, { method: 'DELETE' });
+            load();
+        } catch (err) {
+            setMessage(err.message);
+        }
     };
 
     const booked = [...data.booked_events].sort((a, b) => a.event_date.localeCompare(b.event_date));
@@ -453,7 +470,7 @@ const EmailChanger = ({ field, title, current }) => {
         try {
             const data = await apiRequest('/auth/admin/change-email', { method: 'POST', body: JSON.stringify({ field, new_email: newEmail }) });
             setSent(true);
-            setMessage(data.dev_otp ? `${data.message} (Test mode OTP: ${data.dev_otp})` : data.message);
+            setMessage(data.message);
         } catch (err) {
             setMessage(err.message);
         }
@@ -493,14 +510,9 @@ export const CloudinarySettings = () => {
 
     const load = async () => {
         try {
-            const data = await apiRequest('/studio/settings');
-            const s = data.settings || {};
-            if (s.cloudinary_cloud_name) setCloudName(s.cloudinary_cloud_name);
-            if (s.cloudinary_api_key) setApiKey(s.cloudinary_api_key);
-            if (s.cloudinary_api_secret) setApiSecret(s.cloudinary_api_secret);
             const st = await apiRequest('/gallery/storage-status');
             setStatus(st);
-        } catch (err) {}
+        } catch (err) { setMessage(err.message); }
     };
 
     useEffect(() => { load(); }, []);
@@ -519,6 +531,8 @@ export const CloudinarySettings = () => {
                 })
             });
             setMessage('Cloudinary credentials saved successfully.');
+            setApiKey('');
+            setApiSecret('');
             load();
         } catch (err) {
             setMessage(err.message || 'Failed to save credentials.');
@@ -605,10 +619,45 @@ export const CloudinarySettings = () => {
     );
 };
 
+const StudioSettings = () => {
+    const fields = [
+        ['name', 'Studio name'], ['tagline', 'Tagline'], ['email', 'Public email'],
+        ['mobile', 'Phone'], ['whatsapp_number', 'WhatsApp number'],
+        ['address', 'Address'], ['manager_email', 'Booking notification email'],
+    ];
+    const [form, setForm] = useState(null);
+    const [message, setMessage] = useState('');
+    useEffect(() => {
+        apiRequest('/studio/settings/admin').then((data) => setForm(data.settings)).catch((err) => setMessage(err.message));
+    }, []);
+    const save = async (e) => {
+        e.preventDefault();
+        try {
+            const result = await apiRequest('/studio/settings', { method: 'PATCH', body: JSON.stringify(form) });
+            setMessage(result.message);
+        } catch (err) {
+            setMessage(err.message);
+        }
+    };
+    return <form onSubmit={save} className={`${box} space-y-4`}>
+        <h3 className="font-serif font-bold">Studio details</h3>
+        {form && <div className="grid sm:grid-cols-2 gap-3">
+            {fields.map(([key, title]) => <label key={key} className="text-sm space-y-1">
+                <span>{title}</span>
+                <input className={input} type={key.includes('email') ? 'email' : 'text'} value={form[key] || ''} onChange={(e) => setForm({ ...form, [key]: e.target.value })}/>
+            </label>)}
+        </div>}
+        {form && <button className={button}>Save studio details</button>}
+        {message && <p className="text-sm" role="status">{message}</p>}
+    </form>;
+};
+
 export const AdminSettings = () => {
     const { user } = useAuth();
+    if (user.role !== 'owner') return <p className="text-sm text-charcoal-600">Only the owner can change studio settings.</p>;
     return (
         <div className="space-y-6">
+            <StudioSettings />
             <div className="grid lg:grid-cols-2 gap-6">
                 <EmailChanger field="email" title="Change admin email" current={user.email}/>
                 <EmailChanger field="backup_email" title="Backup email (can also be used to log in)" current={user.backup_email}/>

@@ -1,6 +1,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { Camera, Phone, Mail, MapPin, MessageCircle, Heart } from 'lucide-react';
+import { useStudioSettings } from '../context/useStudioSettings';
 
 // Crisp official vector logos for social platforms
 const InstagramIcon = ({ className = "w-4 h-4" }) => (
@@ -24,6 +25,8 @@ const YoutubeIcon = ({ className = "w-4 h-4" }) => (
 );
 
 export const Footer = () => {
+    const studio = useStudioSettings();
+    const whatsapp = studio?.whatsapp_number?.replace(/\D/g, '');
     return (
       <footer className="bg-charcoal-900 text-ivory-100 pt-16 pb-8 border-t border-gold-400/30">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -108,31 +111,31 @@ export const Footer = () => {
             <div className="space-y-4">
               <h4 className="font-serif text-lg font-semibold text-gold-400 border-b border-gold-400/20 pb-2">Studio Contact</h4>
               <div className="space-y-3 text-sm text-charcoal-300">
-                <div className="flex items-start gap-3">
+                {studio?.address && <div className="flex items-start gap-3">
                   <MapPin className="w-5 h-5 text-gold-400 shrink-0 mt-0.5"/>
-                  <span>Kanhachatti, Chatra, Jharkhand</span>
-                </div>
-                <div className="flex items-center gap-3">
+                  <span>{studio.address}</span>
+                </div>}
+                {studio?.mobile && <div className="flex items-center gap-3">
                   <Phone className="w-4 h-4 text-gold-400 shrink-0"/>
-                  <a href="tel:+918383813876" className="hover:text-gold-400 transition-colors">
-                    +91 8383813876
+                  <a href={`tel:${studio.mobile}`} className="hover:text-gold-400 transition-colors">
+                    {studio.mobile}
                   </a>
-                </div>
-                <div className="flex items-center gap-3">
+                </div>}
+                {studio?.email && <div className="flex items-center gap-3">
                   <Mail className="w-4 h-4 text-gold-400 shrink-0"/>
-                  <a href="mailto:contact@anmolvideography.com" className="hover:text-gold-400 transition-colors">
-                    contact@anmolvideography.com
+                  <a href={`mailto:${studio.email}`} className="hover:text-gold-400 transition-colors">
+                    {studio.email}
                   </a>
-                </div>
-                <a
-                  href="https://wa.me/918383813876"
+                </div>}
+                {whatsapp && <a
+                  href={`https://wa.me/${whatsapp}`}
                   target="_blank"
                   rel="noreferrer"
                   className="inline-flex items-center gap-2 mt-2 px-4 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-semibold tracking-wider uppercase transition-all shadow-sm"
                 >
                   <MessageCircle className="w-4 h-4"/>
                   <span>WhatsApp Direct Chat</span>
-                </a>
+                </a>}
               </div>
             </div>
 

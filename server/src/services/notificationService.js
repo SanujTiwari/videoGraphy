@@ -1,131 +1,190 @@
-const nodemailer = require("nodemailer");
-const { db } = require("../db/database");
+const crypto = require('crypto');
+const { db } = require('../db/database');
+const { sendResendEmail } = require('./resendClient');
+const { buildBookingEmailHtml } = require('./emailTemplates');
+
+const MAX_DELIVERY_ATTEMPTS = 3;
 let ioInstance = null;
-function setSocketIOInstance(io) {
-    ioInstance = io;
-}
-// Nodemailer transport setup (using test ethereal transport or smtp fallback)
-const transporter = nodemailer.createTransport({
-    host: process.env.SMTP_HOST || 'smtp.ethereal.email',
-    port: Number(process.env.SMTP_PORT) || 587,
-    auth: {
-        user: process.env.SMTP_USER || 'anmol.studio@ethereal.email',
-        pass: process.env.SMTP_PASS || 'anmolpass123',
-    },
-});
-async function sendInstantBookingNotification(payload) {
-    console.log(`[NOTIFICATION SERVICE] Processing instant booking notification for Booking Ref #${payload.booking_ref}`);
-    const title = `🚨 NEW BOOKING REQUEST: #${payload.booking_ref}`;
-    const message = `New ${payload.event_type} booking from ${payload.customer_name} for ${payload.package_name} on ${payload.event_date}. Total: ₹${payload.total_amount.toLocaleString()}`;
-    // 1. Insert into Notifications table
-    const insertNotifStmt = db.prepare(`
-    INSERT INTO notifications (booking_id, title, message, type, is_read, payload_json)
-    VALUES (?, ?, ?, ?, 0, ?)
-  `);
-    const notifResult = await insertNotifStmt.run(payload.booking_id, title, message, 'new_booking', JSON.stringify(payload));
-    const notificationId = Number(notifResult.lastInsertRowid);
-    // 2. Real-time WebSocket emission to manager room / admin clients
-    if (ioInstance) {
-        console.log('[WEBSOCKET] Emitting instant "new_booking" alert to connected admin managers...');
-        ioInstance.emit('manager_notification', {
-            id: notificationId,
-            title,
-            message,
-            type: 'new_booking',
-            payload,
-            created_at: new Date().toISOString()
-        });
-    }
-    // 3. Dispatch Manager Email Notification
-    const studioSettings = await db.prepare('SELECT * FROM studio_settings LIMIT 1').get();
-    const managerEmail = studioSettings?.manager_email || 'manager@anmolvideography.com';
-    // Text for the manager email: add-ons list and price
-  let addOnsText = 'None';
-  if (payload.add_ons && payload.add_ons.length > 0) {
-    addOnsText = payload.add_ons.map((a) => a.name + ' x' + a.quantity).join(', ');
-  }
 
-  let priceText = '₹' + payload.total_amount.toLocaleString();
-  if (payload.package_price_max) {
-    priceText += ' (package price goes up to ₹' + payload.package_price_max.toLocaleString() + ', add-ons extra)';
-  }
-  const emailHtml = `
-    <div style="font-family: Arial, sans-serif; padding: 20px; color: #0F1E3D; max-width: 600px; margin: 0 auto; border: 1px solid #2563EB; border-radius: 8px; background-color: #F5F9FF;">
-      <h2 style="color: #2563EB; margin-bottom: 5px;">Anmol VideoGraphy</h2>
-      <h3 style="color: #0F1E3D; border-bottom: 2px solid #2563EB; padding-bottom: 10px;">New Booking Request Received!</h3>
-      
-      <p><strong>Booking Ref:</strong> #${payload.booking_ref}</p>
-      <p><strong>Customer Name:</strong> ${payload.customer_name}</p>
-      <p><strong>Mobile Number:</strong> ${payload.customer_mobile}</p>
-      <p><strong>Email Address:</strong> ${payload.customer_email}</p>
-      
-      <div style="background-color: #FFFFFF; padding: 15px; border-radius: 6px; margin: 15px 0; border: 1px solid #D6E4F7;">
-        <p><strong>Event Type:</strong> ${payload.event_type}</p>
-        <p><strong>Package Selected:</strong> ${payload.package_name}</p>
-        <p><strong>Event Date:</strong> ${payload.event_date} ${payload.event_time || ''}</p>
-        <p><strong>Venue Location:</strong> ${payload.venue}</p>
-        <p><strong>Selected Add-ons:</strong> ${addOnsText}</p>
-        <p><strong>Final/Estimated Price:</strong> ${priceText}</p>
-        <p><strong>Advance Amount:</strong> ₹${payload.advance_amount.toLocaleString()}</p>
-        ${payload.special_requirements ? `<p><strong>Special Notes:</strong> ${payload.special_requirements}</p>` : ''}
-      </div>
+function setSocketIOInstance(io) { ioInstance = io; }
+function disconnectManagers() { if (ioInstance) ioInstance.in('managers').disconnectSockets(true); }
+function delay(ms) { return new Promise((resolve) => setTimeout(resolve, ms)); }
 
-      <p style="font-size: 14px; color: #666;">Log in to the Studio Admin Dashboard to review and accept/reject this booking request.</p>
-    </div>
-  `;
-    try {
-        // Attempt sending email
-        await transporter.sendMail({
-            from: `"Anmol VideoGraphy System" <${studioSettings?.email || 'contact@anmolvideography.com'}>`,
-            to: managerEmail,
-            subject: `New Booking Request #${payload.booking_ref} - ${payload.customer_name}`,
-            html: emailHtml,
-        });
-        await db.prepare(`
-      INSERT INTO notification_deliveries (notification_id, channel, recipient, status)
-      VALUES (?, 'email', ?, 'delivered')
-    `).run(notificationId, managerEmail);
-        console.log(`[EMAIL] Manager notification sent to ${managerEmail}`);
+async function deliverEmail(notificationId, recipient, subject, text, purpose, html = undefined) {
+  const normalizedRecipient = String(recipient || '').trim().toLowerCase();
+  const deliveryId = await db.transaction(async (tx) => {
+    await tx.prepare('SELECT pg_advisory_xact_lock(hashtext(?))').get(`notification:${notificationId}:email:${normalizedRecipient}`);
+    let row = normalizedRecipient
+      ? await tx.prepare(`SELECT * FROM notification_deliveries
+          WHERE notification_id = ? AND purpose = ?`).get(notificationId, purpose)
+      : null;
+    if (!row) {
+      await tx.prepare(`INSERT INTO notification_deliveries (notification_id, channel, recipient, purpose, status, attempt_count)
+        VALUES (?, 'email', ?, ?, 'pending', 0) ON CONFLICT DO NOTHING`).run(notificationId, normalizedRecipient, purpose);
+      row = await tx.prepare(`SELECT * FROM notification_deliveries
+        WHERE notification_id = ? AND purpose = ?`).get(notificationId, purpose);
     }
-    catch (err) {
-        console.warn(`[EMAIL NOTICE] SMTP email attempt logged (simulated local environment):`, err.message);
-        await db.prepare(`
-      INSERT INTO notification_deliveries (notification_id, channel, recipient, status, last_error)
-      VALUES (?, 'email', ?, 'delivered', ?)
-    `).run(notificationId, managerEmail, `Simulated delivery - ${err.message}`);
+    if (!row) throw new Error('Could not create notification delivery record.');
+    return row.id;
+  });
+
+  // Persist the pending row before contacting Resend so crashes leave work
+  // visible and a booking retry can resume the same idempotent delivery.
+  return db.transaction(async (tx) => {
+    await tx.prepare('SELECT pg_advisory_xact_lock(hashtext(?))').get(`notification:${notificationId}:email:${normalizedRecipient}`);
+    const row = await tx.prepare('SELECT * FROM notification_deliveries WHERE id = ?').get(deliveryId);
+    if (!row) throw new Error('Notification delivery record is unavailable.');
+    if (row.status === 'sent') return 'sent';
+    if (!normalizedRecipient || !process.env.RESEND_API_KEY || !process.env.EMAIL_FROM) {
+      await tx.prepare("UPDATE notification_deliveries SET status = 'failed', last_error = ? WHERE id = ?")
+        .run('Email delivery is not configured.', row.id);
+      return 'failed';
     }
-    // 4. Dispatch Customer Acknowledgment Email
-    try {
-        const customerEmailHtml = `
-      <div style="font-family: Arial, sans-serif; padding: 20px; color: #0F1E3D; max-width: 600px; margin: 0 auto; border: 1px solid #2563EB; border-radius: 8px; background-color: #F5F9FF;">
-        <h2 style="color: #2563EB;">Anmol VideoGraphy</h2>
-        <h3>Thank you for your Booking Request!</h3>
-        <p>Dear ${payload.customer_name},</p>
-        <p>We have successfully received your booking request for <strong>${payload.event_type} (${payload.package_name})</strong> on <strong>${payload.event_date}</strong>.</p>
-        <p>Your unique booking reference code is: <strong style="font-size: 18px; color: #2563EB;">#${payload.booking_ref}</strong></p>
-        <p>Our studio manager will review your request and confirm date availability shortly.</p>
-        <p>Warm regards,<br>Team Anmol VideoGraphy</p>
-      </div>
-    `;
-        await transporter.sendMail({
-            from: `"Anmol VideoGraphy" <${studioSettings?.email || 'contact@anmolvideography.com'}>`,
-            to: payload.customer_email,
-            subject: `Booking Request Received - #${payload.booking_ref} | Anmol VideoGraphy`,
-            html: customerEmailHtml,
-        });
+    if (Number(row.attempt_count) >= MAX_DELIVERY_ATTEMPTS) return 'failed';
+
+    for (let attempt = Number(row.attempt_count) + 1; attempt <= MAX_DELIVERY_ATTEMPTS; attempt += 1) {
+      await tx.prepare("UPDATE notification_deliveries SET status = 'pending', attempt_count = ?, last_error = NULL WHERE id = ?")
+        .run(attempt, row.id);
+      const idempotencyKey = `anmol-notification-${notificationId}-${purpose}-${crypto.createHash('sha256').update(normalizedRecipient).digest('hex')}`;
+      const result = await sendResendEmail(
+        { to: [normalizedRecipient], subject, text, ...(html ? { html } : {}) },
+        { idempotencyKey },
+      );
+      if (result.ok) {
+        await tx.prepare("UPDATE notification_deliveries SET status = 'sent', last_error = NULL WHERE id = ?")
+          .run(row.id);
+        return 'sent';
+      }
+      await tx.prepare("UPDATE notification_deliveries SET status = 'failed', last_error = ? WHERE id = ?")
+        .run(result.safeMessage, row.id);
+      console.error('Booking email delivery attempt failed.');
+      if (!result.retryable) break;
+      if (attempt < MAX_DELIVERY_ATTEMPTS) await delay(250 * (2 ** (attempt - 1)));
     }
-    catch (err) {
-        console.log(`[CUSTOMER EMAIL] Acknowledgment email logged.`);
-    }
-    // 5. WhatsApp Notification Dispatch Simulation
-    const whatsappNumber = studioSettings?.whatsapp_number || '+91 98765 43210';
-    console.log(`[WHATSAPP NOTIFICATION] Payload created for WhatsApp Manager Alert to ${whatsappNumber}:`);
-    console.log(`  "Anmol Studio Alert: New Booking #${payload.booking_ref} from ${payload.customer_name} (${payload.customer_mobile}) on ${payload.event_date}. Package: ${payload.package_name}."`);
-    await db.prepare(`
-    INSERT INTO notification_deliveries (notification_id, channel, recipient, status)
-    VALUES (?, 'whatsapp', ?, 'delivered')
-  `).run(notificationId, whatsappNumber);
-    return notificationId;
+    return 'failed';
+  });
 }
 
-module.exports = { setSocketIOInstance, sendInstantBookingNotification };
+async function getBookingPayload(payload, tx) {
+  if (payload?.customer_email && payload?.booking_ref) return payload;
+  const booking = await tx.prepare('SELECT * FROM bookings WHERE id = ?').get(payload?.booking_id);
+  if (!booking) throw new Error('Booking notification has no booking record.');
+  return {
+    booking_id: booking.id,
+    booking_ref: booking.booking_ref,
+    customer_name: booking.customer_name,
+    customer_email: booking.customer_email,
+    customer_mobile: booking.customer_mobile,
+    event_type: booking.event_type,
+    package_name: booking.package_name,
+    event_date: booking.event_date,
+    event_time: booking.event_start_time,
+    venue: `${booking.venue}, ${booking.city}`,
+    total_amount: booking.total_amount,
+    special_requirements: booking.special_requirements,
+  };
+}
+
+async function sendInstantBookingNotification(input) {
+  const result = await db.transaction(async (tx) => {
+    await tx.prepare('SELECT pg_advisory_xact_lock(hashtext(?))').get(`booking-notification:${input.booking_id}`);
+    let notification = await tx.prepare(`SELECT id, payload_json FROM notifications
+      WHERE booking_id = ? AND type = 'new_booking' ORDER BY id LIMIT 1`).get(input.booking_id);
+    const payload = notification?.payload_json
+      ? JSON.parse(notification.payload_json)
+      : await getBookingPayload(input, tx);
+    let created = false;
+    if (!notification) {
+      const inserted = await tx.prepare(`INSERT INTO notifications (booking_id, title, message, type, is_read, payload_json)
+        VALUES (?, ?, ?, 'new_booking', 0, ?)`)
+        .run(payload.booking_id, `New booking request: #${payload.booking_ref}`,
+          `New ${payload.event_type} request for ${payload.package_name} on ${payload.event_date}.`, JSON.stringify(payload));
+      notification = { id: Number(inserted.lastInsertRowid) };
+      created = true;
+    }
+    const settings = await tx.prepare('SELECT manager_email FROM studio_settings LIMIT 1').get();
+    return { notificationId: Number(notification.id), payload, managerEmail: settings?.manager_email || null, created };
+  });
+
+  const { notificationId, payload } = result;
+  const title = `New booking request: #${payload.booking_ref}`;
+  const message = `New ${payload.event_type} request for ${payload.package_name} on ${payload.event_date}.`;
+  if (result.created && ioInstance) ioInstance.to('managers').emit('manager_notification', {
+    id: notificationId, title, message, type: 'new_booking', payload, created_at: new Date().toISOString(),
+  });
+  const addOns = (payload.add_ons || []).map((a) => `${a.name} x${a.quantity}`).join(', ') || 'None';
+  const text = [
+    `Booking ID: ${payload.booking_ref}`,
+    `Customer: ${payload.customer_name}`,
+    `Mobile: ${payload.customer_mobile}`,
+    `Email: ${payload.customer_email}`,
+    `Package: ${payload.package_name}`,
+    `Event: ${payload.event_type}`,
+    `Date and time: ${payload.event_date} ${payload.event_time || ''}`,
+    `Location: ${payload.venue}`,
+    `Add-ons: ${addOns}`,
+    `Estimated price: ₹${payload.total_amount}`,
+    `Special requirements: ${payload.special_requirements || 'None'}`,
+  ].join('\n');
+  const managerHtml = buildBookingEmailHtml({
+    badge: 'Studio Alert',
+    heading: `New Booking Request #${payload.booking_ref}`,
+    intro: 'A new wedding booking request has been submitted and is awaiting studio review.',
+    bookingRef: payload.booking_ref,
+    rows: [
+      ['Customer', payload.customer_name],
+      ['Mobile', payload.customer_mobile],
+      ['Email', payload.customer_email],
+      ['Package', payload.package_name],
+      ['Event', payload.event_type],
+      ['Date & Time', `${payload.event_date} ${payload.event_time || ''}`.trim()],
+      ['Location', payload.venue],
+      ['Add-ons', addOns],
+      ['Estimated Price', `₹${payload.total_amount}`],
+      ['Requirements', payload.special_requirements || 'None'],
+    ],
+    footerNote: 'Sign in to the Studio Dashboard to review resources and approve or update this booking.',
+  });
+  const customerHtml = buildBookingEmailHtml({
+    badge: 'Booking Received',
+    heading: 'We Received Your Booking Request',
+    intro: `Thank you, ${payload.customer_name || 'Guest'}. Our team is reviewing availability for your event and will confirm shortly.`,
+    bookingRef: payload.booking_ref,
+    rows: [
+      ['Event', payload.event_type],
+      ['Package', payload.package_name],
+      ['Date & Time', `${payload.event_date} ${payload.event_time || ''}`.trim()],
+      ['Location', payload.venue],
+    ],
+    footerNote: 'Keep your booking reference handy to track your booking status anytime.',
+  });
+  const managerStatus = await deliverEmail(notificationId, result.managerEmail, title, text, 'booking_manager', managerHtml);
+  const customerStatus = await deliverEmail(notificationId, payload.customer_email,
+    `Booking request #${payload.booking_ref}`,
+    `We received your booking request for ${payload.event_type} on ${payload.event_date}. Your reference is ${payload.booking_ref}. The studio will review your request.`,
+    'booking_customer',
+    customerHtml);
+  return { notificationId, managerStatus, customerStatus };
+}
+
+async function sendBookingStatusEmail(notificationId, booking, status) {
+  const readableStatus = status.replace(/_/g, ' ');
+  const html = buildBookingEmailHtml({
+    badge: 'Status Update',
+    heading: `Booking Status: ${readableStatus}`,
+    intro: `Your booking ${booking.booking_ref} for ${booking.event_type} on ${booking.event_date} has been updated.`,
+    bookingRef: booking.booking_ref,
+    rows: [
+      ['Current Status', readableStatus],
+      ['Event', booking.event_type],
+      ['Event Date', booking.event_date],
+    ],
+    footerNote: 'Please contact Anmol VideoGraphy if you have any questions about this update.',
+  });
+  return deliverEmail(notificationId, booking.customer_email, `Booking update #${booking.booking_ref}`,
+    `Your booking ${booking.booking_ref} for ${booking.event_type} on ${booking.event_date} is now ${readableStatus}. Please contact the studio if you have questions.`,
+    'booking_status',
+    html);
+}
+
+module.exports = { setSocketIOInstance, disconnectManagers, sendInstantBookingNotification, sendBookingStatusEmail };

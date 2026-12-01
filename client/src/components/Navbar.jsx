@@ -22,8 +22,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useNotifications } from '../context/NotificationContext';
 import { useBooking } from '../context/BookingContext';
-
-const WHATSAPP_NUMBER = '918383813876';
+import { useStudioSettings } from '../context/useStudioSettings';
 
 const WHATSAPP_MESSAGE =
   'Hello Anmol VideoGraphy, I am interested in your wedding photography and videography services. I would like to know more about your packages.';
@@ -32,6 +31,8 @@ export const Navbar = () => {
   const { user, logout } = useAuth();
   const { unreadCount } = useNotifications();
   const { openWizard } = useBooking();
+  const studio = useStudioSettings();
+  const whatsappNumber = studio?.whatsapp_number?.replace(/\D/g, '');
 
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
@@ -43,7 +44,7 @@ export const Navbar = () => {
   const isManagerOrOwner =
     user && (user.role === 'owner' || user.role === 'manager' || user.role === 'admin');
 
-  const whatsappUrl = `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(
+  const whatsappUrl = `https://wa.me/${whatsappNumber}?text=${encodeURIComponent(
     WHATSAPP_MESSAGE
   )}`;
 
@@ -82,9 +83,9 @@ export const Navbar = () => {
   return (
     <header className="sticky top-0 z-50 w-full bg-ivory-100/95 backdrop-blur-md border-b border-blue-200/40 shadow-sm">
 
-      <div className="w-full max-w-[1450px] mx-auto px-5 xl:px-7">
+      <div className="w-full max-w-[1450px] mx-auto px-3 sm:px-5 xl:px-7">
 
-        <div className="flex items-center min-h-[82px] gap-5">
+        <div className="flex items-center min-h-[82px] gap-2 sm:gap-5">
 
           {/* =====================================================
               LOGO
@@ -92,22 +93,22 @@ export const Navbar = () => {
 
           <Link
             to="/"
-            className="flex items-center gap-3 shrink-0 group"
+            className="flex items-center gap-1 sm:gap-3 shrink-0 group"
           >
-            <div className="w-12 h-12 rounded-full bg-gradient-to-br from-blue-700 via-blue-600 to-blue-400 flex items-center justify-center text-white shadow-lg shadow-blue-500/25 group-hover:scale-105 transition-transform duration-300 shrink-0">
+            <div className="w-8 h-8 sm:w-12 sm:h-12 rounded-full bg-gradient-to-br from-blue-700 via-blue-600 to-blue-400 flex items-center justify-center text-white shadow-lg shadow-blue-500/25 group-hover:scale-105 transition-transform duration-300 shrink-0">
               <Camera className="w-6 h-6" />
             </div>
 
             <div className="flex flex-col leading-none">
 
-              <span className="font-serif text-[24px] xl:text-[27px] font-bold tracking-tight text-charcoal-800 whitespace-nowrap">
+              <span className="font-serif text-[15px] sm:text-[24px] xl:text-[27px] font-bold tracking-tight text-charcoal-800 whitespace-nowrap">
                 Anmol{' '}
                 <span className="gold-gradient-text font-normal">
                   VideoGraphy
                 </span>
               </span>
 
-              <span className="mt-1 text-[9px] tracking-[0.18em] uppercase text-charcoal-400 font-sans whitespace-nowrap">
+              <span className="hidden sm:block mt-1 text-[9px] tracking-[0.18em] uppercase text-charcoal-400 font-sans whitespace-nowrap">
                 Wedding Studio & Management
               </span>
 
@@ -424,7 +425,7 @@ export const Navbar = () => {
                 IMAGE FROM /public/whatsapp.png
             ================================================== */}
 
-            <a
+            {whatsappNumber && <a
               href={whatsappUrl}
               target="_blank"
               rel="noopener noreferrer"
@@ -443,7 +444,7 @@ export const Navbar = () => {
                 className="w-7 h-7 max-w-7 max-h-7 object-contain relative z-10"
               />
 
-            </a>
+            </a>}
 
           </div>
 
@@ -452,7 +453,7 @@ export const Navbar = () => {
               MOBILE HEADER
           ====================================================== */}
 
-          <div className="flex lg:hidden items-center gap-2 ml-auto">
+          <div className="flex lg:hidden items-center gap-0 sm:gap-2 ml-auto">
 
             {user && (
               <button
@@ -748,7 +749,7 @@ export const Navbar = () => {
             </button>
 
             {/* WHATSAPP SECOND */}
-            <a
+            {whatsappNumber && <a
               href={whatsappUrl}
               target="_blank"
               rel="noopener noreferrer"
@@ -764,7 +765,7 @@ export const Navbar = () => {
                 className="w-[22px] h-[22px] max-w-[22px] max-h-[22px] object-contain shrink-0"
               />
               <span>Chat on WhatsApp</span>
-            </a>
+            </a>}
 
           </div>
 

@@ -1,22 +1,25 @@
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
-import { useEffect } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { NotificationProvider } from './context/NotificationContext';
 import { BookingProvider } from './context/BookingContext';
 import { Navbar } from './components/Navbar';
 import { Footer } from './components/Footer';
 import { NotificationToast } from './components/NotificationToast';
+import { InstallApp } from './components/InstallApp';
+import { MobileNavigation } from './components/MobileNavigation';
 import { MultiStepBookingModal } from './components/MultiStepBookingModal';
-import { Home } from './pages/Home';
-import { About } from './pages/About';
-import { Services } from './pages/Services';
-import { Packages } from './pages/Packages';
-import { Portfolio } from './pages/Portfolio';
-import { Contact } from './pages/Contact';
-import { Track } from './pages/Track';
-import { Login } from './pages/Login';
-import { Portal } from './pages/Portal';
-import { AdminDashboard } from './pages/AdminDashboard';
+const Home = lazy(() => import('./pages/Home').then((m) => ({ default: m.Home })));
+const About = lazy(() => import('./pages/About').then((m) => ({ default: m.About })));
+const Services = lazy(() => import('./pages/Services').then((m) => ({ default: m.Services })));
+const Packages = lazy(() => import('./pages/Packages').then((m) => ({ default: m.Packages })));
+const Portfolio = lazy(() => import('./pages/Portfolio').then((m) => ({ default: m.Portfolio })));
+const Contact = lazy(() => import('./pages/Contact').then((m) => ({ default: m.Contact })));
+const Track = lazy(() => import('./pages/Track').then((m) => ({ default: m.Track })));
+const Login = lazy(() => import('./pages/Login').then((m) => ({ default: m.Login })));
+const Portal = lazy(() => import('./pages/Portal').then((m) => ({ default: m.Portal })));
+const AdminDashboard = lazy(() => import('./pages/AdminDashboard').then((m) => ({ default: m.AdminDashboard })));
+const ClientGallery = lazy(() => import('./pages/ClientGallery').then((m) => ({ default: m.ClientGallery })));
 function ScrollToTop() {
     const { pathname } = useLocation();
     useEffect(() => {
@@ -36,10 +39,12 @@ function RequireRole({ roles, children }) {
 }
 function Layout() {
     const { pathname } = useLocation();
+    const { user } = useAuth();
     const isAdmin = pathname.startsWith('/admin');
-    return (<div className="min-h-screen flex flex-col">
+    return (<div className={`min-h-screen flex flex-col ${user ? 'pb-[calc(3.5rem+env(safe-area-inset-bottom))] md:pb-0' : ''}`}>
       <Navbar />
       <main className="flex-1">
+        <Suspense fallback={<div className="py-32 text-center text-charcoal-500">Loading page…</div>}>
         <Routes>
           <Route path="/" element={<Home />}/>
           <Route path="/about" element={<About />}/>
@@ -48,15 +53,19 @@ function Layout() {
           <Route path="/portfolio" element={<Portfolio />}/>
           <Route path="/contact" element={<Contact />}/>
           <Route path="/track" element={<Track />}/>
+          <Route path="/gallery/client/:token" element={<ClientGallery />}/>
           <Route path="/login" element={<Login />}/>
           <Route path="/portal" element={<RequireRole roles={['customer', 'owner', 'manager']}><Portal /></RequireRole>}/>
           <Route path="/admin" element={<Navigate to="/admin/dashboard" replace />} />
           <Route path="/admin/dashboard" element={<RequireRole roles={['owner', 'manager', 'admin']}><AdminDashboard /></RequireRole>}/>
           <Route path="*" element={<Navigate to="/" replace/>}/>
         </Routes>
+        </Suspense>
       </main>
       {!isAdmin && <Footer />}
       <NotificationToast />
+      <InstallApp />
+      <MobileNavigation />
       <MultiStepBookingModal />
     </div>);
 }

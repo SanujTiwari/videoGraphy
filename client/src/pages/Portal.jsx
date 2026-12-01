@@ -9,8 +9,9 @@ export const Portal = () => {
     const { openWizard } = useBooking();
     const [bookings, setBookings] = useState([]);
     const [loading, setLoading] = useState(true);
+    const [error, setError] = useState('');
     useEffect(() => {
-        apiRequest('/bookings/my-bookings').then((d) => setBookings(d.bookings || [])).catch(() => { }).finally(() => setLoading(false));
+        apiRequest('/bookings/my-bookings').then((d) => setBookings(d.bookings || [])).catch((err) => setError(err.message)).finally(() => setLoading(false));
     }, []);
     return (<>
       <PageHeader eyebrow="My Account" title={`Welcome, ${user?.full_name || ''}`}/>
@@ -20,7 +21,8 @@ export const Portal = () => {
           <button onClick={() => openWizard()} className="gold-gradient-bg text-white px-5 py-2.5 rounded-full text-sm font-semibold">New Booking</button>
         </div>
         {loading && <p className="text-sm text-charcoal-500">Loading...</p>}
-        {!loading && bookings.length === 0 && <p className="text-sm text-charcoal-500">You have no bookings yet.</p>}
+        {error && <p className="text-sm text-red-600">{error}</p>}
+        {!loading && !error && bookings.length === 0 && <p className="text-sm text-charcoal-500">You have no bookings yet.</p>}
         {bookings.map((b) => (<div key={b.id} className="bg-white border border-gold-300/40 rounded-2xl p-5 flex flex-wrap justify-between gap-4 shadow-sm">
             <div>
               <h3 className="font-serif font-bold">#{b.booking_ref} - {b.event_type}</h3>

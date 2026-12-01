@@ -1,28 +1,19 @@
 const { Router } = require("express");
 const { db } = require("../db/database");
 const { requireRole, authenticateToken } = require("../middleware/auth");
+const { couponError, couponDiscount } = require("../services/couponService");
 const router = Router();
 // POST /api/coupons/validate - Validate coupon for customer
 router.post('/validate', async (req, res) => {
     const { code, booking_amount } = req.body;
-    if (!code)
+    if (typeof code !== 'string' || !code.trim())
         return res.status(400).json({ error: 'Coupon code required' });
-    const coupon = await db.prepare('SELECT * FROM coupons WHERE code = ? AND is_active = 1').get(code.toUpperCase().trim());
-    if (!coupon) {
-        return res.status(404).json({ error: 'Invalid or expired coupon code' });
-    }
-    if (booking_amount && booking_amount < coupon.min_booking_value) {
-        return res.status(400).json({
-            error: `Coupon requires a minimum booking amount of ₹${coupon.min_booking_value.toLocaleString()}`,
-        });
-    }
-    let discount = 0;
-    if (coupon.discount_type === 'percentage') {
-        discount = ((booking_amount || 0) * coupon.discount_value) / 100;
-    }
-    else {
-        discount = coupon.discount_value;
-    }
+    const amount = Number(booking_amount);
+    if (!Number.isFinite(amount) || amount < 0) return res.status(400).json({ error: 'Invalid booking amount.' });
+    const coupon = await db.prepare('SELECT * FROM coupons WHERE code = ?').get(code.toUpperCase().trim());
+    const error = couponError(coupon, amount);
+    if (error) return res.status(400).json({ error });
+    const discount = couponDiscount(coupon, amount);
     return res.json({
         valid: true,
         code: coupon.code,

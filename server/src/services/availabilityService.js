@@ -38,10 +38,36 @@ function intervalsOverlap(startA, endA, startB, endB, bufferMinutes = 0) {
   return aStart < bufferedBEnd && aEnd > bufferedBStart;
 }
 
+function validDate(date) {
+  if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+  const parsed = new Date(`${date}T00:00:00Z`);
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === date;
+}
+
+function validTime(time) {
+  return typeof time === 'string' && /^([01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(time);
+}
+
+function overlapOnDates(dateA, startA, endA, dateB, startB, endB, bufferMinutes = 0) {
+  const minutes = (date, time) => {
+    const normalized = normalizeTime(time);
+    if (!validDate(date) || !validTime(normalized)) throw new Error('Invalid existing availability date or time.');
+    return Date.parse(`${date}T00:00:00Z`) / 60000 +
+      Number(normalized.slice(0, 2)) * 60 + Number(normalized.slice(3, 5));
+  };
+  const aStart = minutes(dateA, startA);
+  let aEnd = minutes(dateA, endA);
+  const bStart = minutes(dateB, startB);
+  let bEnd = minutes(dateB, endB);
+  if (aEnd <= aStart) aEnd += 1440;
+  if (bEnd <= bStart) bEnd += 1440;
+  return aStart < bEnd + bufferMinutes && aEnd > bStart - bufferMinutes;
+}
+
 /**
  * Resolves resource requirements for a booking based on package and selected add-ons.
  */
-async function getBookingResourceRequirements(packageId, addOns = []) {
+async function getBookingResourceRequirements(packageId, addOns = [], connection = db) {
   let reqs = {
     photo_teams: 1,
     video_teams: 1,
@@ -52,7 +78,7 @@ async function getBookingResourceRequirements(packageId, addOns = []) {
   };
 
   if (packageId) {
-    const pkg = await db.prepare('SELECT resource_reqs_json, features_json, name FROM packages WHERE id = ?').get(packageId);
+    const pkg = await connection.prepare('SELECT resource_reqs_json, features_json, name FROM packages WHERE id = ?').get(packageId);
     if (pkg && pkg.resource_reqs_json) {
       try {
         const parsed = JSON.parse(pkg.resource_reqs_json);
@@ -109,16 +135,25 @@ async function checkAvailability({
   packageId = null,
   addOns = [],
   ignoreBookingId = 0,
-}) {
-  const studio = await db.prepare('SELECT daily_booking_capacity, buffer_hours FROM studio_settings LIMIT 1').get() || {};
+}, connection = db) {
+  if (!validDate(date) || !validTime(startTime) || !validTime(endTime)) {
+    return { available: false, reason: 'Enter a valid date and time.' };
+  }
+  const studio = await connection.prepare('SELECT daily_booking_capacity, buffer_hours FROM studio_settings LIMIT 1').get() || {};
   const maxCapacity = studio.daily_booking_capacity || 3;
-  const bufferMinutes = Math.round((studio.buffer_hours || 1.0) * 60);
+  const bufferMinutes = Math.max(0, Math.round((studio.buffer_hours ?? 1.0) * 60));
+  const daysToCheck = Math.ceil(bufferMinutes / 1440) + 1;
+  const day = Date.parse(`${date}T00:00:00Z`);
+  const firstDate = new Date(day - daysToCheck * 86400000).toISOString().slice(0, 10);
+  const lastDate = new Date(day + daysToCheck * 86400000).toISOString().slice(0, 10);
 
   // 1. Check Full Day Blocks
-  const fullDayBlock = await db.prepare(`
+  const fullDayBlocks = await connection.prepare(`
     SELECT * FROM availability_blocks 
-    WHERE date = ? AND (block_type = 'date' OR block_type IS NULL)
-  `).get(date);
+    WHERE date BETWEEN ? AND ? AND (block_type = 'date' OR block_type IS NULL)
+  `).all(firstDate, lastDate);
+  const fullDayBlock = fullDayBlocks.find(block =>
+    overlapOnDates(date, startTime, endTime, block.date, '00:00', '00:00'));
 
   if (fullDayBlock) {
     return {
@@ -129,13 +164,13 @@ async function checkAvailability({
   }
 
   // 2. Check Specific Time Range Blocks
-  const timeBlocks = await db.prepare(`
+  const timeBlocks = await connection.prepare(`
     SELECT * FROM availability_blocks 
-    WHERE date = ? AND block_type = 'time_slot'
-  `).all(date);
+    WHERE date BETWEEN ? AND ? AND block_type = 'time_slot'
+  `).all(firstDate, lastDate);
 
   for (const tb of timeBlocks) {
-    if (intervalsOverlap(startTime, endTime, tb.start_time, tb.end_time, 0)) {
+    if (overlapOnDates(date, startTime, endTime, tb.date, tb.start_time || '00:00', tb.end_time || '00:00')) {
       return {
         available: false,
         reason: tb.reason || `Time slot ${tb.start_time} - ${tb.end_time} is blocked on ${date}.`,
@@ -146,37 +181,41 @@ async function checkAvailability({
 
   // 3. Check Daily Booking Capacity
   const approvedMarks = APPROVED_STATUSES.map(() => '?').join(',');
-  const approvedBookingsOnDate = await db.prepare(`
-    SELECT id, booking_ref, event_start_time, event_end_time, package_name, booking_status
+  const approvedBookingsOnDate = await connection.prepare(`
+    SELECT id, booking_ref, event_date, event_start_time, event_end_time, package_name, booking_status
     FROM bookings 
-    WHERE event_date = ? AND booking_status IN (${approvedMarks}) AND id != ?
-  `).all(date, ...APPROVED_STATUSES, ignoreBookingId || 0);
+    WHERE event_date BETWEEN ? AND ? AND booking_status IN (${approvedMarks}) AND id != ?
+  `).all(firstDate, lastDate, ...APPROVED_STATUSES, ignoreBookingId || 0);
+  const sameDateBookings = approvedBookingsOnDate.filter(b => b.event_date === date);
 
   // Manual custom capacity limit for that date if set
-  const capBlock = await db.prepare("SELECT max_capacity FROM availability_blocks WHERE date = ? AND block_type = 'capacity'").get(date);
+  const capBlock = await connection.prepare("SELECT max_capacity FROM availability_blocks WHERE date = ? AND block_type = 'capacity'").get(date);
   const effectiveMaxCap = capBlock?.max_capacity !== undefined && capBlock?.max_capacity !== null ? capBlock.max_capacity : maxCapacity;
 
-  if (approvedBookingsOnDate.length >= effectiveMaxCap) {
+  if (sameDateBookings.length >= effectiveMaxCap) {
     return {
       available: false,
       reason: `Maximum daily booking capacity of ${effectiveMaxCap} has been reached for ${date}.`,
       block_type: 'capacity',
-      current_bookings: approvedBookingsOnDate.length,
+      current_bookings: sameDateBookings.length,
       max_capacity: effectiveMaxCap,
     };
   }
 
   // 4. Resolve Required Resources
-  const reqs = await getBookingResourceRequirements(packageId, addOns);
+  const reqs = await getBookingResourceRequirements(packageId, addOns, connection);
 
   // 5. Query active Studio Resources
-  const allTeams = await db.prepare("SELECT * FROM studio_teams WHERE status = 'active'").all();
-  const allEquipment = await db.prepare("SELECT * FROM equipment WHERE availability = 'available'").all();
+  const allTeams = await connection.prepare("SELECT * FROM studio_teams WHERE status = 'active'").all();
+  const allEquipment = await connection.prepare("SELECT * FROM equipment WHERE availability = 'available'").all();
 
   // 6. Find overlapping approved bookings on the same date/time
   const overlappingApprovedBookings = approvedBookingsOnDate.filter((b) =>
-    intervalsOverlap(startTime, endTime, b.event_start_time, b.event_end_time, bufferMinutes)
+    overlapOnDates(date, startTime, endTime, b.event_date, b.event_start_time, b.event_end_time, bufferMinutes)
   );
+  if (overlappingApprovedBookings.length) {
+    return { available: false, reason: 'An approved booking already overlaps this time slot.' };
+  }
 
   // 7. Find allocations consumed by overlapping approved bookings
   const overlappingBookingIds = overlappingApprovedBookings.map((b) => b.id);
@@ -185,7 +224,7 @@ async function checkAvailability({
 
   if (overlappingBookingIds.length > 0) {
     const allocMarks = overlappingBookingIds.map(() => '?').join(',');
-    const occupiedAllocations = await db.prepare(`
+    const occupiedAllocations = await connection.prepare(`
       SELECT resource_type, resource_id FROM booking_resource_allocations
       WHERE booking_id IN (${allocMarks}) AND status = 'allocated'
     `).all(...overlappingBookingIds);
@@ -197,22 +236,22 @@ async function checkAvailability({
   }
 
   // Also include manual team and equipment blocks on this date/time
-  const manualTeamBlocks = await db.prepare(`
-    SELECT target_team_id, start_time, end_time, reason FROM availability_blocks 
-    WHERE date = ? AND block_type = 'team' AND target_team_id IS NOT NULL
-  `).all(date);
+  const manualTeamBlocks = await connection.prepare(`
+    SELECT date, target_team_id, start_time, end_time, reason FROM availability_blocks
+    WHERE date BETWEEN ? AND ? AND block_type = 'team' AND target_team_id IS NOT NULL
+  `).all(firstDate, lastDate);
   for (const mtb of manualTeamBlocks) {
-    if (intervalsOverlap(startTime, endTime, mtb.start_time || '00:00', mtb.end_time || '23:59', 0)) {
+    if (overlapOnDates(date, startTime, endTime, mtb.date, mtb.start_time || '00:00', mtb.end_time || '00:00')) {
       occupiedTeamIds.add(mtb.target_team_id);
     }
   }
 
-  const manualEqBlocks = await db.prepare(`
-    SELECT target_equipment_id, start_time, end_time, reason FROM availability_blocks 
-    WHERE date = ? AND block_type = 'equipment' AND target_equipment_id IS NOT NULL
-  `).all(date);
+  const manualEqBlocks = await connection.prepare(`
+    SELECT date, target_equipment_id, start_time, end_time, reason FROM availability_blocks
+    WHERE date BETWEEN ? AND ? AND block_type = 'equipment' AND target_equipment_id IS NOT NULL
+  `).all(firstDate, lastDate);
   for (const meb of manualEqBlocks) {
-    if (intervalsOverlap(startTime, endTime, meb.start_time || '00:00', meb.end_time || '23:59', 0)) {
+    if (overlapOnDates(date, startTime, endTime, meb.date, meb.start_time || '00:00', meb.end_time || '00:00')) {
       occupiedEquipIds.add(meb.target_equipment_id);
     }
   }
@@ -220,9 +259,11 @@ async function checkAvailability({
   // 8. Compute Available Resources
   const availablePhotoTeams = allTeams.filter(
     (t) => (t.team_type === 'photography' || t.team_type === 'hybrid') && !occupiedTeamIds.has(t.id)
-  );
+  ).sort((a, b) => Number(a.team_type === 'hybrid') - Number(b.team_type === 'hybrid'));
+  const chosenPhotoTeams = availablePhotoTeams.slice(0, reqs.photo_teams);
+  const chosenPhotoIds = new Set(chosenPhotoTeams.map(t => t.id));
   const availableVideoTeams = allTeams.filter(
-    (t) => (t.team_type === 'videography' || t.team_type === 'hybrid') && !occupiedTeamIds.has(t.id)
+    (t) => (t.team_type === 'videography' || t.team_type === 'hybrid') && !occupiedTeamIds.has(t.id) && !chosenPhotoIds.has(t.id)
   );
   const availableDroneUnits = allTeams.filter(
     (t) => t.team_type === 'drone' && !occupiedTeamIds.has(t.id)
@@ -276,24 +317,26 @@ async function checkAvailability({
     available: true,
     required: reqs,
     candidate_resources: {
-      photo_teams: availablePhotoTeams.slice(0, reqs.photo_teams),
+      photo_teams: chosenPhotoTeams,
       video_teams: availableVideoTeams.slice(0, reqs.video_teams),
       drone_units: availableDroneUnits.slice(0, reqs.drone_operators),
       cameras: availableCameraKits.slice(0, reqs.camera_kits),
       drones: availableDrones.slice(0, reqs.drones),
       gimbals: availableGimbals.slice(0, reqs.gimbals),
     },
-    total_approved_on_date: approvedBookingsOnDate.length,
-    remaining_daily_capacity: effectiveMaxCap - approvedBookingsOnDate.length,
+    total_approved_on_date: sameDateBookings.length,
+    remaining_daily_capacity: effectiveMaxCap - sameDateBookings.length,
   };
 }
 
 /**
  * Assigns resources safely upon approval within an isolated check.
  */
-async function allocateResourcesForBooking(bookingId) {
-  const booking = await db.prepare('SELECT * FROM bookings WHERE id = ?').get(bookingId);
+async function allocateResourcesForBooking(bookingId, connection = db) {
+  const booking = await connection.prepare('SELECT * FROM bookings WHERE id = ?').get(bookingId);
   if (!booking) throw new Error('Booking not found');
+  const addOns = await connection.prepare('SELECT item_name AS name, quantity FROM booking_items WHERE booking_id = ? AND item_type = ?')
+    .all(bookingId, 'addon');
 
   // Verify availability right now
   const check = await checkAvailability({
@@ -301,17 +344,20 @@ async function allocateResourcesForBooking(bookingId) {
     startTime: booking.event_start_time,
     endTime: booking.event_end_time,
     packageId: booking.package_id,
+    addOns,
     ignoreBookingId: booking.id,
-  });
+  }, connection);
 
   if (!check.available) {
-    throw new Error(`Cannot approve booking: ${check.reason}`);
+    const error = new Error(`Cannot approve booking: ${check.reason}`);
+    error.status = 409;
+    throw error;
   }
 
   // Clear any existing allocations for this booking
-  await db.prepare('DELETE FROM booking_resource_allocations WHERE booking_id = ?').run(booking.id);
+  await connection.prepare('DELETE FROM booking_resource_allocations WHERE booking_id = ?').run(booking.id);
 
-  const insertAlloc = db.prepare(`
+  const insertAlloc = connection.prepare(`
     INSERT INTO booking_resource_allocations (booking_id, resource_type, resource_id, resource_name, allocated_start_time, allocated_end_time, status)
     VALUES (?, ?, ?, ?, ?, ?, 'allocated')
   `);
@@ -343,12 +389,14 @@ async function allocateResourcesForBooking(bookingId) {
 /**
  * Releases resources when a booking is cancelled or rejected.
  */
-async function releaseBookingResources(bookingId) {
-  await db.prepare("UPDATE booking_resource_allocations SET status = 'released' WHERE booking_id = ?").run(bookingId);
+async function releaseBookingResources(bookingId, connection = db) {
+  await connection.prepare("UPDATE booking_resource_allocations SET status = 'released' WHERE booking_id = ?").run(bookingId);
 }
 
 module.exports = {
   APPROVED_STATUSES,
+  validDate,
+  validTime,
   normalizeTime,
   intervalsOverlap,
   getBookingResourceRequirements,

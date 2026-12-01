@@ -6,7 +6,10 @@
     "scripts": {
         "dev": "node --watch src/index.js",
         "start": "node src/index.js",
-        "seed": "node src/db/seed.js"
+        "seed": "node src/db/seed.js",
+        "migrate:staging": "node src/db/migrateAvailability.js",
+        "setup-owner": "node src/db/setupOwner.js",
+        "test": "node --test tests"
     },
     "dependencies": {
         "@prisma/client": "^7.10.0",

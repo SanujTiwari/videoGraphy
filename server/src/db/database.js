@@ -1,19 +1,33 @@
 const { types, Pool } = require("pg");
 const dotenv = require("dotenv");
-dotenv.config();
+const path = require("path");
+const { assertStagingMigrationConfirmed, validateStagingDatabaseTarget } = require('./stagingSafety');
+dotenv.config({ path: path.resolve(__dirname, '../../.env') });
 // Return BIGINT (COUNT/SUM) and NUMERIC as JS numbers instead of strings
 types.setTypeParser(20, (v) => Number(v));
 types.setTypeParser(1700, (v) => parseFloat(v));
 let pool = null;
+let poolTarget = null;
+const requestedTarget = process.env.APP_DATABASE_TARGET;
+if (requestedTarget && !['staging', 'production'].includes(requestedTarget)) {
+    throw new Error('APP_DATABASE_TARGET must be either staging or production');
+}
+let databaseTarget = requestedTarget || 'production';
 function getPool() {
+    if (pool && poolTarget !== databaseTarget) {
+        throw new Error('Refusing to reuse a database pool created for a different target.');
+    }
     if (!pool) {
-        const url = process.env.DATABASE_URL;
+        if (databaseTarget === 'staging') validateStagingDatabaseTarget();
+        const url = databaseTarget === 'staging' ? process.env.STAGING_DATABASE_URL : process.env.DATABASE_URL;
         if (!url) {
-            console.error('❌ DATABASE_URL is missing in the .env file');
-            throw new Error('Neon PostgreSQL connection string (DATABASE_URL) is not configured');
+            throw new Error(databaseTarget === 'staging'
+                ? 'STAGING_DATABASE_URL is not configured'
+                : 'DATABASE_URL is not configured');
         }
         pool = new Pool({ connectionString: url, max: 10, connectionTimeoutMillis: 15000 });
-        pool.on('error', (err) => console.error('Unexpected PostgreSQL pool error:', err.message));
+        poolTarget = databaseTarget;
+        pool.on('error', () => console.error('Unexpected PostgreSQL pool error.'));
     }
     return pool;
 }
@@ -26,24 +40,41 @@ function toPg(sql) {
         .replace(/\?/g, () => `$${++i}`);
 }
 const clean = (params) => params.map((p) => (p === undefined ? null : p));
-const db = {
-    prepare(sql) {
+function prepareWith(query, sql) {
         const text = toPg(sql);
         return {
             async get(...params) {
-                const r = await getPool().query(text, clean(params));
+                const r = await query(text, clean(params));
                 return r.rows[0];
             },
             async all(...params) {
-                const r = await getPool().query(text, clean(params));
+                const r = await query(text, clean(params));
                 return r.rows;
             },
             async run(...params) {
                 const isInsert = /^\s*INSERT/i.test(text) && !/\bRETURNING\b/i.test(text);
-                const r = await getPool().query(isInsert ? `${text} RETURNING id` : text, clean(params));
+                const r = await query(isInsert ? `${text} RETURNING id` : text, clean(params));
                 return { lastInsertRowid: r.rows[0]?.id, changes: r.rowCount ?? 0 };
             },
         };
+}
+const db = {
+    prepare(sql) {
+        return prepareWith((text, params) => getPool().query(text, params), sql);
+    },
+    async transaction(callback) {
+        const client = await getPool().connect();
+        try {
+            await client.query('BEGIN');
+            const result = await callback({ prepare: (sql) => prepareWith((text, params) => client.query(text, params), sql) });
+            await client.query('COMMIT');
+            return result;
+        } catch (err) {
+            try { await client.query('ROLLBACK'); } catch { /* preserve the original transaction failure */ }
+            throw err;
+        } finally {
+            client.release();
+        }
     },
 };
 const SCHEMA = `
@@ -62,15 +93,20 @@ CREATE TABLE IF NOT EXISTS studio_settings (
   id SERIAL PRIMARY KEY,
   name TEXT DEFAULT 'Anmol VideoGraphy',
   tagline TEXT DEFAULT 'Capturing Eternal Memories with Cinematic Elegance',
-  email TEXT DEFAULT 'contact@anmolvideography.com',
-  mobile TEXT DEFAULT '+91 98765 43210',
-  whatsapp_number TEXT DEFAULT '+91 98765 43210',
-  address TEXT DEFAULT '101 Royal Wedding Square, Studio Road, City Center',
+  email TEXT,
+  mobile TEXT,
+  whatsapp_number TEXT,
+  address TEXT,
   cancellation_policy TEXT,
   tax_rate DOUBLE PRECISION DEFAULT 18,
   advance_percentage DOUBLE PRECISION DEFAULT 30,
-  manager_email TEXT DEFAULT 'manager@anmolvideography.com'
+  manager_email TEXT
 );
+ALTER TABLE studio_settings ALTER COLUMN email DROP DEFAULT;
+ALTER TABLE studio_settings ALTER COLUMN mobile DROP DEFAULT;
+ALTER TABLE studio_settings ALTER COLUMN whatsapp_number DROP DEFAULT;
+ALTER TABLE studio_settings ALTER COLUMN address DROP DEFAULT;
+ALTER TABLE studio_settings ALTER COLUMN manager_email DROP DEFAULT;
 
 CREATE TABLE IF NOT EXISTS services (
   id SERIAL PRIMARY KEY,
@@ -163,6 +199,14 @@ CREATE TABLE IF NOT EXISTS booking_items (
   total_price DOUBLE PRECISION NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS booking_submissions (
+  id SERIAL PRIMARY KEY,
+  request_key TEXT NOT NULL UNIQUE,
+  request_hash TEXT NOT NULL,
+  booking_id INTEGER NOT NULL REFERENCES bookings(id) ON DELETE CASCADE,
+  response_json TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS booking_status_history (
   id SERIAL PRIMARY KEY,
   booking_id INTEGER NOT NULL REFERENCES bookings(id) ON DELETE CASCADE,
@@ -182,6 +226,7 @@ CREATE TABLE IF NOT EXISTS otp_codes (
   expires_at BIGINT NOT NULL,
   created_at BIGINT NOT NULL
 );
+ALTER TABLE otp_codes ADD COLUMN IF NOT EXISTS used_at BIGINT;
 
 CREATE TABLE IF NOT EXISTS gallery_photos (
   id SERIAL PRIMARY KEY,
@@ -192,6 +237,7 @@ CREATE TABLE IF NOT EXISTS gallery_photos (
 );
 
 ALTER TABLE users ADD COLUMN IF NOT EXISTS backup_email TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS session_version INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE users ALTER COLUMN mobile DROP NOT NULL;
 
 CREATE TABLE IF NOT EXISTS availability_blocks (
@@ -287,11 +333,13 @@ CREATE TABLE IF NOT EXISTS notification_deliveries (
   notification_id INTEGER NOT NULL REFERENCES notifications(id) ON DELETE CASCADE,
   channel TEXT NOT NULL,
   recipient TEXT NOT NULL,
-  status TEXT DEFAULT 'delivered',
+  purpose TEXT NOT NULL DEFAULT 'legacy',
+  status TEXT DEFAULT 'pending',
   attempt_count INTEGER DEFAULT 1,
   last_error TEXT,
   created_at TEXT DEFAULT to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS')
 );
+ALTER TABLE notification_deliveries ALTER COLUMN status SET DEFAULT 'pending';
 
 CREATE TABLE IF NOT EXISTS inquiries (
   id SERIAL PRIMARY KEY,
@@ -355,24 +403,89 @@ CREATE TABLE IF NOT EXISTS audit_logs (
 );
 `;
 async function connectDB() {
+    // connectDB applies the base schema; require explicit staging confirmation.
+    assertStagingMigrationConfirmed();
+    if (pool && poolTarget !== 'staging') {
+        throw new Error('Refusing schema initialization because an application-target pool is already open.');
+    }
+    databaseTarget = 'staging';
     const maxRetries = 3;
+    let lastErrorCode = null;
     for (let attempt = 1; attempt <= maxRetries; attempt++) {
+        let client;
         try {
-            await getPool().query(SCHEMA);
+            client = await getPool().connect();
+            await client.query('BEGIN');
+            await client.query(SCHEMA);
+            await client.query('COMMIT');
             console.log('✅ Connected to Neon PostgreSQL and verified schema');
             return;
         }
         catch (err) {
-            if (!process.env.DATABASE_URL)
-                throw err;
-            console.error(`❌ PostgreSQL connection failed (attempt ${attempt}/${maxRetries}):`, err.message);
-            if (attempt < maxRetries) {
-                await new Promise((resolve) => setTimeout(resolve, 2000));
-            }
+            lastErrorCode = typeof err.code === 'string' && /^[A-Z0-9]{5}$/.test(err.code) ? err.code : null;
+            try { if (client) await client.query('ROLLBACK'); } catch { /* preserve the original failure */ }
+            console.error(`PostgreSQL schema initialization failed (attempt ${attempt}/${maxRetries}${lastErrorCode ? `, error code ${lastErrorCode}` : ''}).`);
+            if (attempt < maxRetries) await new Promise((resolve) => setTimeout(resolve, 2000));
+        } finally {
+            client?.release();
         }
     }
-    throw new Error('Could not connect to Neon PostgreSQL after 3 attempts. Check DATABASE_URL.');
+    const error = new Error('Could not initialize the confirmed staging database after 3 attempts.');
+    if (lastErrorCode) error.code = lastErrorCode;
+    throw error;
+}
+async function checkSchemaReady() {
+    const missing = await db.prepare(`
+      SELECT required.table_name, required.column_name
+      FROM (VALUES
+        ('users', 'session_version'), ('users', 'backup_email'),
+        ('otp_codes', 'used_at'), ('packages', 'resource_reqs_json'),
+        ('studio_settings', 'daily_booking_capacity'), ('studio_settings', 'cloudinary_api_secret'),
+        ('availability_blocks', 'block_type'), ('studio_teams', 'team_type'),
+        ('booking_resource_allocations', 'resource_id'), ('gallery_photos', 'media_type'),
+        ('bookings', 'event_start_time'), ('booking_items', 'booking_id'), ('booking_submissions', 'request_hash'),
+        ('booking_status_history', 'booking_id'), ('payments', 'booking_id'),
+        ('notifications', 'payload_json'), ('notification_deliveries', 'status'), ('notification_deliveries', 'purpose')
+      ) AS required(table_name, column_name)
+      WHERE NOT EXISTS (
+        SELECT 1 FROM information_schema.columns c
+        WHERE c.table_schema = current_schema()
+          AND c.table_name = required.table_name AND c.column_name = required.column_name
+      )
+    `).all();
+    if (missing.length) {
+        const error = new Error('Database schema is not ready; required columns are missing.');
+        error.safeDetails = missing
+            .map(({ table_name, column_name }) => `${table_name}.${column_name}`)
+            .filter((name) => /^[a-z_][a-z0-9_]*\.[a-z_][a-z0-9_]*$/.test(name));
+        throw error;
+    }
+    const missingIndexes = await db.prepare(`
+      SELECT required.index_name
+      FROM (VALUES
+        ('availability_blocks_one_full_date_uq'),
+        ('availability_blocks_one_capacity_uq'),
+        ('availability_blocks_one_timeslot_uq'),
+        ('availability_blocks_one_team_block_uq'),
+        ('availability_blocks_one_equipment_block_uq'),
+        ('notifications_one_booking_request_uq'),
+        ('notification_deliveries_once_per_purpose_uq')
+      ) AS required(index_name)
+      WHERE NOT EXISTS (
+        SELECT 1 FROM pg_indexes i
+        WHERE i.schemaname = current_schema()
+          AND i.indexname = required.index_name
+          AND i.indexdef ILIKE 'CREATE UNIQUE INDEX%'
+      )
+    `).all();
+    if (missingIndexes.length) {
+        const error = new Error('Database safety indexes are missing.');
+        error.safeDetails = missingIndexes
+            .map(({ index_name }) => index_name)
+            .filter((name) => /^[a-z_][a-z0-9_]*$/.test(name));
+        throw error;
+    }
 }
 // Alias for backward compatibility
 
-module.exports = { connectDB, initDatabase: connectDB, db };
+module.exports = { connectDB, initDatabase: connectDB, checkSchemaReady, db };

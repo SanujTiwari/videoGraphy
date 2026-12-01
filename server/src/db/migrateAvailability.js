@@ -1,30 +1,20 @@
 const { db, connectDB } = require('./database');
+const { assertStagingMigrationConfirmed } = require('./stagingSafety');
 
 async function migrateAvailabilitySchema() {
+  assertStagingMigrationConfirmed();
   await connectDB();
-
-  // 1. Studio capacity & timezone settings
-  await db.prepare("ALTER TABLE studio_settings ADD COLUMN IF NOT EXISTS daily_booking_capacity INTEGER DEFAULT 3").run();
-  await db.prepare("ALTER TABLE studio_settings ADD COLUMN IF NOT EXISTS buffer_hours DOUBLE PRECISION DEFAULT 1.0").run();
-  await db.prepare("ALTER TABLE studio_settings ADD COLUMN IF NOT EXISTS studio_timezone TEXT DEFAULT 'Asia/Kolkata'").run();
+  await db.transaction(async (tx) => {
+  // All migration DDL is transactional; errors roll back the complete migration.
+  await tx.prepare("ALTER TABLE studio_settings ADD COLUMN IF NOT EXISTS daily_booking_capacity INTEGER DEFAULT 3").run();
+  await tx.prepare("ALTER TABLE studio_settings ADD COLUMN IF NOT EXISTS buffer_hours DOUBLE PRECISION DEFAULT 1.0").run();
+  await tx.prepare("ALTER TABLE studio_settings ADD COLUMN IF NOT EXISTS studio_timezone TEXT DEFAULT 'Asia/Kolkata'").run();
 
   // 2. Package resource requirements
-  await db.prepare("ALTER TABLE packages ADD COLUMN IF NOT EXISTS resource_reqs_json TEXT").run();
-
-  // Silver: 1 photo team, 1 video team, 2 camera kits, 0 drones, 0 gimbals
-  const silverReqs = JSON.stringify({ photo_teams: 1, video_teams: 1, camera_kits: 2, drones: 0, drone_operators: 0, gimbals: 0 });
-  await db.prepare("UPDATE packages SET resource_reqs_json = ? WHERE name = 'Silver'").run(silverReqs);
-
-  // Gold: 1 photo team, 1 video team, 2 camera kits, 1 drone, 1 drone operator, 1 gimbal
-  const goldReqs = JSON.stringify({ photo_teams: 1, video_teams: 1, camera_kits: 2, drones: 1, drone_operators: 1, gimbals: 1 });
-  await db.prepare("UPDATE packages SET resource_reqs_json = ? WHERE name = 'Gold'").run(goldReqs);
-
-  // Diamond: 2 photo teams, 1 video team, 3 camera kits, 1 drone, 1 drone operator, 1 gimbal
-  const diamondReqs = JSON.stringify({ photo_teams: 2, video_teams: 1, camera_kits: 3, drones: 1, drone_operators: 1, gimbals: 1 });
-  await db.prepare("UPDATE packages SET resource_reqs_json = ? WHERE name = 'Diamond'").run(diamondReqs);
+  await tx.prepare("ALTER TABLE packages ADD COLUMN IF NOT EXISTS resource_reqs_json TEXT").run();
 
   // 3. Studio Teams table
-  await db.prepare(`
+  await tx.prepare(`
     CREATE TABLE IF NOT EXISTS studio_teams (
       id SERIAL PRIMARY KEY,
       name TEXT NOT NULL UNIQUE,
@@ -39,11 +29,11 @@ async function migrateAvailabilitySchema() {
   `).run();
 
   // 4. Equipment enhancement
-  await db.prepare("ALTER TABLE equipment ADD COLUMN IF NOT EXISTS assigned_team_id INTEGER REFERENCES studio_teams(id) ON DELETE SET NULL").run();
-  await db.prepare("ALTER TABLE equipment ADD COLUMN IF NOT EXISTS serial_number TEXT").run();
+  await tx.prepare("ALTER TABLE equipment ADD COLUMN IF NOT EXISTS assigned_team_id INTEGER REFERENCES studio_teams(id) ON DELETE SET NULL").run();
+  await tx.prepare("ALTER TABLE equipment ADD COLUMN IF NOT EXISTS serial_number TEXT").run();
 
   // 5. Booking Resource Allocations
-  await db.prepare(`
+  await tx.prepare(`
     CREATE TABLE IF NOT EXISTS booking_resource_allocations (
       id SERIAL PRIMARY KEY,
       booking_id INTEGER NOT NULL REFERENCES bookings(id) ON DELETE CASCADE,
@@ -58,53 +48,100 @@ async function migrateAvailabilitySchema() {
   `).run();
 
   // 6. Upgraded Availability Blocks
-  await db.prepare("ALTER TABLE availability_blocks ADD COLUMN IF NOT EXISTS block_type TEXT DEFAULT 'date'").run();
-  await db.prepare("ALTER TABLE availability_blocks ADD COLUMN IF NOT EXISTS start_time TEXT").run();
-  await db.prepare("ALTER TABLE availability_blocks ADD COLUMN IF NOT EXISTS end_time TEXT").run();
-  await db.prepare("ALTER TABLE availability_blocks ADD COLUMN IF NOT EXISTS target_team_id INTEGER REFERENCES studio_teams(id) ON DELETE CASCADE").run();
-  await db.prepare("ALTER TABLE availability_blocks ADD COLUMN IF NOT EXISTS target_equipment_id INTEGER REFERENCES equipment(id) ON DELETE CASCADE").run();
-  await db.prepare("ALTER TABLE availability_blocks ADD COLUMN IF NOT EXISTS max_capacity INTEGER").run();
-  await db.prepare("ALTER TABLE availability_blocks ADD COLUMN IF NOT EXISTS created_at TEXT DEFAULT to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS')").run();
+  await tx.prepare("ALTER TABLE availability_blocks ADD COLUMN IF NOT EXISTS block_type TEXT DEFAULT 'date'").run();
+  await tx.prepare("ALTER TABLE availability_blocks ADD COLUMN IF NOT EXISTS start_time TEXT").run();
+  await tx.prepare("ALTER TABLE availability_blocks ADD COLUMN IF NOT EXISTS end_time TEXT").run();
+  await tx.prepare("ALTER TABLE availability_blocks ADD COLUMN IF NOT EXISTS target_team_id INTEGER REFERENCES studio_teams(id) ON DELETE CASCADE").run();
+  await tx.prepare("ALTER TABLE availability_blocks ADD COLUMN IF NOT EXISTS target_equipment_id INTEGER REFERENCES equipment(id) ON DELETE CASCADE").run();
+  await tx.prepare("ALTER TABLE availability_blocks ADD COLUMN IF NOT EXISTS max_capacity INTEGER").run();
+  await tx.prepare("ALTER TABLE availability_blocks ADD COLUMN IF NOT EXISTS created_at TEXT DEFAULT to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS')").run();
 
-  // 7. Seed safe initial teams if table is empty
-  const teamCount = await db.prepare("SELECT COUNT(*) as count FROM studio_teams").get();
-  if (teamCount.count === 0) {
-    const insertTeam = db.prepare(`
-      INSERT INTO studio_teams (name, team_type, leader_name, leader_mobile, member_count, status, notes)
-      VALUES (?, ?, ?, ?, ?, 'active', ?)
-    `);
-
-    await insertTeam.run('Alpha Photo Team', 'photography', 'Vikram Singh', '+91 98765 11001', 2, 'Senior Candid and Traditional Lead');
-    await insertTeam.run('Beta Photo Team', 'photography', 'Aman Sharma', '+91 98765 11002', 2, 'Traditional Photo Specialists');
-    await insertTeam.run('Cinema Video Team 1', 'videography', 'Rohan Verma', '+91 98765 11003', 2, 'Cinematic 4K Video & Gimbal');
-    await insertTeam.run('Traditional Video Team 2', 'videography', 'Sunil Kumar', '+91 98765 11004', 2, 'Full HD Traditional Video');
-    await insertTeam.run('Aerial Drone Unit', 'drone', 'Deepak Rana', '+91 98765 11005', 1, 'Certified Drone Pilot');
+  const duplicates = await tx.prepare(`
+    SELECT date FROM availability_blocks
+    WHERE block_type = 'date' OR block_type IS NULL
+    GROUP BY date HAVING COUNT(*) > 1 LIMIT 1
+  `).get();
+  const duplicateCapacity = await tx.prepare(`
+    SELECT date FROM availability_blocks WHERE block_type = 'capacity'
+    GROUP BY date HAVING COUNT(*) > 1 LIMIT 1
+  `).get();
+  const duplicateTime = await tx.prepare(`
+    SELECT date FROM availability_blocks WHERE block_type = 'time_slot'
+    GROUP BY date, COALESCE(start_time, ''), COALESCE(end_time, '') HAVING COUNT(*) > 1 LIMIT 1
+  `).get();
+  const duplicateTeam = await tx.prepare(`
+    SELECT date FROM availability_blocks WHERE block_type = 'team' AND target_team_id IS NOT NULL
+    GROUP BY date, target_team_id, COALESCE(start_time, ''), COALESCE(end_time, '') HAVING COUNT(*) > 1 LIMIT 1
+  `).get();
+  const duplicateEquipment = await tx.prepare(`
+    SELECT date FROM availability_blocks WHERE block_type = 'equipment' AND target_equipment_id IS NOT NULL
+    GROUP BY date, target_equipment_id, COALESCE(start_time, ''), COALESCE(end_time, '') HAVING COUNT(*) > 1 LIMIT 1
+  `).get();
+  if (duplicates || duplicateCapacity || duplicateTime || duplicateTeam || duplicateEquipment) {
+    throw new Error('Duplicate availability blocks prevent safe scoped-constraint migration.');
   }
 
-  // 8. Seed equipment if table is empty
-  const eqCount = await db.prepare("SELECT COUNT(*) as count FROM equipment").get();
-  if (eqCount.count === 0) {
-    const insertEq = db.prepare(`
-      INSERT INTO equipment (asset_id, name, category, quantity, condition, availability, purchase_date, notes)
-      VALUES (?, ?, ?, ?, 'excellent', 'available', '2024-01-15', ?)
-    `);
-
-    await insertEq.run('CAM-001', 'Sony Alpha A7 IV Kit A (35mm, 85mm)', 'camera', 1, 'Primary Candid Rig');
-    await insertEq.run('CAM-002', 'Sony Alpha A7 III Kit B (24-70mm GM)', 'camera', 1, 'Traditional Photography Kit');
-    await insertEq.run('CAM-003', 'Sony FX3 Cinema Rig', 'camera', 1, 'Cinematic Videography Lead');
-    await insertEq.run('CAM-004', 'Sony A7R V High-Res Kit', 'camera', 1, 'Royal Portraits & Pre-wedding');
-    await insertEq.run('DRONE-01', 'DJI Mavic 3 Pro Cine Combo', 'drone', 1, '4K 60fps Baraat & Venue Aerials');
-    await insertEq.run('GIMBAL-01', 'DJI RS 3 Pro Gimbal Stabilizer', 'gimbal', 1, 'Cinematic Teaser & Entry Tracking');
-    await insertEq.run('GIMBAL-02', 'DJI Ronin SC Stabilizer', 'gimbal', 1, 'Secondary Video Stabilization');
-    await insertEq.run('AUDIO-01', 'Rode Wireless PRO Dual Mic System', 'audio', 2, 'Vows & Ritual Audio Capture');
-  }
+  await tx.prepare(`CREATE UNIQUE INDEX IF NOT EXISTS availability_blocks_one_full_date_uq
+    ON availability_blocks (date) WHERE block_type = 'date' OR block_type IS NULL`).run();
+  await tx.prepare(`CREATE UNIQUE INDEX IF NOT EXISTS availability_blocks_one_capacity_uq
+    ON availability_blocks (date) WHERE block_type = 'capacity'`).run();
+  await tx.prepare(`CREATE UNIQUE INDEX IF NOT EXISTS availability_blocks_one_timeslot_uq
+    ON availability_blocks (date, (COALESCE(start_time, '')), (COALESCE(end_time, '')))
+    WHERE block_type = 'time_slot'`).run();
+  await tx.prepare(`CREATE UNIQUE INDEX IF NOT EXISTS availability_blocks_one_team_block_uq
+    ON availability_blocks (date, target_team_id, (COALESCE(start_time, '')), (COALESCE(end_time, '')))
+    WHERE block_type = 'team' AND target_team_id IS NOT NULL`).run();
+  await tx.prepare(`CREATE UNIQUE INDEX IF NOT EXISTS availability_blocks_one_equipment_block_uq
+    ON availability_blocks (date, target_equipment_id, (COALESCE(start_time, '')), (COALESCE(end_time, '')))
+    WHERE block_type = 'equipment' AND target_equipment_id IS NOT NULL`).run();
+  await tx.prepare("ALTER TABLE availability_blocks DROP CONSTRAINT IF EXISTS availability_blocks_date_key").run();
 
   // 9. Gallery photos media support & Cloudinary settings
-  await db.prepare("ALTER TABLE gallery_photos ADD COLUMN IF NOT EXISTS media_type TEXT DEFAULT 'image'").run();
-  await db.prepare("ALTER TABLE gallery_photos ADD COLUMN IF NOT EXISTS public_id TEXT").run();
-  await db.prepare("ALTER TABLE studio_settings ADD COLUMN IF NOT EXISTS cloudinary_cloud_name TEXT").run();
-  await db.prepare("ALTER TABLE studio_settings ADD COLUMN IF NOT EXISTS cloudinary_api_key TEXT").run();
-  await db.prepare("ALTER TABLE studio_settings ADD COLUMN IF NOT EXISTS cloudinary_api_secret TEXT").run();
+  await tx.prepare("ALTER TABLE gallery_photos ADD COLUMN IF NOT EXISTS media_type TEXT DEFAULT 'image'").run();
+  await tx.prepare("ALTER TABLE gallery_photos ADD COLUMN IF NOT EXISTS public_id TEXT").run();
+  await tx.prepare("ALTER TABLE studio_settings ADD COLUMN IF NOT EXISTS cloudinary_cloud_name TEXT").run();
+  await tx.prepare("ALTER TABLE studio_settings ADD COLUMN IF NOT EXISTS cloudinary_api_key TEXT").run();
+  await tx.prepare("ALTER TABLE studio_settings ADD COLUMN IF NOT EXISTS cloudinary_api_secret TEXT").run();
+  await tx.prepare("ALTER TABLE notification_deliveries ADD COLUMN IF NOT EXISTS purpose TEXT NOT NULL DEFAULT 'legacy'").run();
+
+  // Classify existing email delivery rows without changing their send state or recipient.
+  await tx.prepare(`WITH ranked AS (
+    SELECT d.id, n.type,
+           LOWER(COALESCE(d.recipient, '')) AS recipient,
+           LOWER(COALESCE(n.payload_json::jsonb ->> 'customer_email', '')) AS customer_email,
+           ROW_NUMBER() OVER (PARTITION BY d.notification_id, LOWER(COALESCE(d.recipient, '')) ORDER BY d.id) AS recipient_position,
+           COUNT(*) OVER (PARTITION BY d.notification_id, LOWER(COALESCE(d.recipient, ''))) AS recipient_count
+    FROM notification_deliveries d
+    JOIN notifications n ON n.id = d.notification_id
+    WHERE d.purpose = 'legacy' AND d.channel = 'email'
+  )
+  UPDATE notification_deliveries d SET purpose = CASE
+    WHEN ranked.type = 'status_update' THEN 'booking_status'
+    WHEN ranked.type = 'new_booking' AND ranked.recipient = ranked.customer_email
+      AND ranked.recipient_count > 1 AND ranked.recipient_position = 1 THEN 'booking_manager'
+    WHEN ranked.type = 'new_booking' AND ranked.recipient = ranked.customer_email THEN 'booking_customer'
+    WHEN ranked.type = 'new_booking' THEN 'booking_manager'
+    ELSE 'legacy'
+  END
+  FROM ranked WHERE d.id = ranked.id`).run();
+
+  const duplicateBookingNotifications = await tx.prepare(`
+    SELECT booking_id FROM notifications WHERE type = 'new_booking' AND booking_id IS NOT NULL
+    GROUP BY booking_id HAVING COUNT(*) > 1 LIMIT 1
+  `).get();
+  const duplicateDeliveries = await tx.prepare(`
+    SELECT notification_id FROM notification_deliveries
+    WHERE purpose <> 'legacy'
+    GROUP BY notification_id, purpose HAVING COUNT(*) > 1 LIMIT 1
+  `).get();
+  if (duplicateBookingNotifications || duplicateDeliveries) {
+    throw new Error('Duplicate notification records prevent safe deduplication indexes.');
+  }
+  await tx.prepare(`CREATE UNIQUE INDEX IF NOT EXISTS notifications_one_booking_request_uq
+    ON notifications (booking_id) WHERE type = 'new_booking' AND booking_id IS NOT NULL`).run();
+  await tx.prepare(`CREATE UNIQUE INDEX IF NOT EXISTS notification_deliveries_once_per_purpose_uq
+    ON notification_deliveries (notification_id, purpose) WHERE purpose <> 'legacy'`).run();
+  });
 
   console.log('✅ Availability, Resource, and Cloudinary Media Schema migration completed successfully!');
 }
@@ -112,8 +149,8 @@ async function migrateAvailabilitySchema() {
 if (require.main === module) {
   migrateAvailabilitySchema()
     .then(() => process.exit(0))
-    .catch((err) => {
-      console.error(err);
+    .catch(() => {
+      console.error('Database migration failed. Connection details were not logged.');
       process.exit(1);
     });
 }

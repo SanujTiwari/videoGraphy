@@ -1,10 +1,11 @@
 require("express-async-errors");
+require("dotenv").config();
 const express = require("express");
 const http = require("http");
 const { Server } = require("socket.io");
 const cors = require("cors");
-const dotenv = require("dotenv");
-const { seedDatabase } = require("./db/seed");
+const { checkSchemaReady } = require("./db/database");
+const { verifySession, getSecret } = require("./middleware/auth");
 const { setSocketIOInstance } = require("./services/notificationService");
 // Import Route Handlers
 const authRoutes = require("./routes/authRoutes");
@@ -26,38 +27,42 @@ const reportRoutes = require("./routes/reportRoutes");
 const studioRoutes = require("./routes/studioRoutes");
 const galleryRoutes = require("./routes/galleryRoutes");
 const path = require("path");
-dotenv.config();
 const app = express();
 const server = http.createServer(app);
+const allowedOrigins = (process.env.FRONTEND_URL || '').split(',').map((url) => url.trim()).filter(Boolean);
+const corsOptions = {
+    origin(origin, callback) {
+        if (!origin || allowedOrigins.includes(origin) || (!allowedOrigins.length && process.env.NODE_ENV !== 'production')) {
+            return callback(null, true);
+        }
+        return callback(new Error('Origin is not allowed'));
+    },
+};
 // Initialize Socket.IO with CORS for real-time manager alerts
 const io = new Server(server, {
     cors: {
-        origin: '*',
+        origin: corsOptions.origin,
         methods: ['GET', 'POST', 'PATCH', 'DELETE'],
     },
 });
 setSocketIOInstance(io);
 // Middleware
-app.use(cors());
+app.use(cors(corsOptions));
 app.use(express.json({ limit: '20mb' }));
 app.use(express.urlencoded({ extended: true, limit: '20mb' }));
-// Database Initialization & Seed
-(async () => {
+io.use(async (socket, next) => {
     try {
-        await seedDatabase();
+        const user = await verifySession(socket.handshake.auth?.token);
+        if (!['owner', 'manager'].includes(user.role)) return next(new Error('Unauthorized'));
+        next();
+    } catch (err) {
+        next(new Error('Unauthorized'));
     }
-    catch (err) {
-        console.error('⚠️  Database initialization error:', err);
-        // Don't exit - server can still run without DB
-    }
-})();
+});
 // Socket.IO Connection Event
 io.on('connection', (socket) => {
     console.log('[WEBSOCKET CONNECTED] Client ID:', socket.id);
-    socket.on('join_manager_room', () => {
-        socket.join('managers');
-        console.log(`[WEBSOCKET ROOM] Client ${socket.id} joined "managers" room.`);
-    });
+    socket.join('managers');
     socket.on('disconnect', () => {
         console.log('[WEBSOCKET DISCONNECTED] Client ID:', socket.id);
     });
@@ -105,9 +110,43 @@ server.on('error', (err) => {
     }
     throw err;
 });
-server.listen(PORT, () => {
-    console.log(`=======================================================`);
-    console.log(`   🏆 ANMOL VIDEOGRAPHY SERVER RUNNING ON PORT ${PORT}   `);
-    console.log(`   API Endpoint: http://localhost:${PORT}/api            `);
-    console.log(`=======================================================`);
+async function start() {
+    getSecret();
+    if (process.env.NODE_ENV === 'production' && allowedOrigins.length === 0) {
+        throw new Error('FRONTEND_URL must specify the allowed website origin in production.');
+    }
+    await checkSchemaReady();
+    server.listen(PORT, () => console.log(`Anmol VideoGraphy server running on port ${PORT}`));
+}
+start().catch((err) => {
+    // Only emit fixed, reviewed messages or machine error codes. Driver messages
+    // can contain connection details, so never print err.message/err.stack here.
+    const safeMessages = new Map([
+        ['JWT_SECRET must be configured with at least 32 bytes.', 'JWT_SECRET is missing or too short.'],
+        ['FRONTEND_URL must specify the allowed website origin in production.', 'FRONTEND_URL must specify the allowed website origin in production.'],
+        ['Database schema is not ready; required columns are missing.', 'Database schema is not ready; required columns are missing.'],
+        ['Database safety indexes are missing.', 'Database safety indexes are missing.'],
+        ['DATABASE_URL is not configured', 'DATABASE_URL is not configured.'],
+        ['STAGING_DATABASE_URL is not configured', 'STAGING_DATABASE_URL is not configured.'],
+        ['APP_DATABASE_TARGET must be either staging or production', 'APP_DATABASE_TARGET must be either staging or production.'],
+        ['Refusing staging database use. STAGING_DATABASE_URL, STAGING_NEON_EXPECTED_HOST, and STAGING_NEON_EXPECTED_DATABASE must be configured.', 'Staging URL and expected Neon host/database identity must be configured.'],
+        ['Refusing staging database use. STAGING_DATABASE_URL is not a valid PostgreSQL URL.', 'The staging URL is not a valid PostgreSQL URL.'],
+        ['Refusing staging database use. The staging target must be a Neon PostgreSQL endpoint.', 'The staging target must be a Neon PostgreSQL endpoint.'],
+        ['Refusing staging database use. The staging endpoint does not match STAGING_NEON_EXPECTED_HOST.', 'The staging host does not match the configured expected host.'],
+        ['Refusing staging database use. The database name does not match STAGING_NEON_EXPECTED_DATABASE.', 'The staging database name does not match the configured expected database.'],
+        ['Refusing staging database use. DATABASE_URL is required to exclude the production endpoint.', 'DATABASE_URL is required to compare and exclude the production endpoint.'],
+        ['Refusing staging database use. DATABASE_URL could not be safely compared with the staging endpoint.', 'The production and staging endpoint identities could not be safely compared.'],
+        ['Refusing staging database use. The staging endpoint matches the production endpoint.', 'The staging endpoint matches the production endpoint and was refused.'],
+    ]);
+    const code = typeof err?.code === 'string' && /^[A-Z0-9_]{1,32}$/.test(err.code)
+        ? err.code
+        : (typeof err?.cause?.code === 'string' && /^[A-Z0-9_]{1,32}$/.test(err.cause.code) ? err.cause.code : null);
+    const safeMessage = safeMessages.get(err?.message);
+    const safeDetails = Array.isArray(err?.safeDetails)
+        ? err.safeDetails.filter((detail) => typeof detail === 'string' && /^[a-z_][a-z0-9_]*(\.[a-z_][a-z0-9_]*)?$/.test(detail)).slice(0, 40)
+        : [];
+    console.error(safeMessage
+        ? `Server startup failed: ${safeMessage}${safeDetails.length ? ` ${safeDetails.join(', ')}` : ''}`
+        : `Server startup failed during configuration or database readiness checks${code ? ` (error code ${code})` : ''}.`);
+    process.exitCode = 1;
 });

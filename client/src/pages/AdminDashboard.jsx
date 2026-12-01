@@ -90,7 +90,8 @@ const Bookings = () => {
 
     const updateStatus = async (id, next) => {
         try {
-            await apiRequest(`/bookings/admin/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status: next }) });
+            const result = await apiRequest(`/bookings/admin/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status: next }) });
+            if (result.notification_warning) alert(result.notification_warning);
             if (selectedBooking && selectedBooking.id === id) {
                 setSelectedBooking(prev => ({ ...prev, booking_status: next }));
             }
@@ -321,6 +322,12 @@ const Notifications = () => {
             {!n.is_read && <button onClick={() => markAsRead(n.id)} className="text-xs text-gold-700 hover:underline shrink-0">Mark read</button>}
           </div>
           <p className="text-xs text-charcoal-600 mt-1">{n.message}</p>
+          {n.deliveries?.length > 0 && <div className="mt-3 space-y-1">
+              {n.deliveries.map((delivery) => <p key={delivery.id} className="text-xs text-charcoal-500">
+                  {delivery.purpose.replace(/_/g, ' ')} to {delivery.recipient || 'unconfigured recipient'}: <strong className={delivery.status === 'sent' ? 'text-green-700' : delivery.status === 'failed' ? 'text-red-700' : 'text-amber-700'}>{delivery.status}</strong>
+                  {' '}({delivery.attempt_count} attempts){delivery.last_error ? ` — ${delivery.last_error}` : ''}
+                </p>)}
+            </div>}
           {n.payload && (<p className="text-xs text-charcoal-500 mt-2">
               {n.payload.customer_name} - {n.payload.customer_mobile} - {n.payload.customer_email} - {n.payload.venue}
             </p>)}

@@ -3,6 +3,11 @@ const { db } = require("../db/database");
 const { createRazorpayOrder, verifyRazorpaySignature } = require("../services/paymentService");
 const { requireRole, authenticateToken } = require("../middleware/auth");
 const router = Router();
+// Online order verification currently cannot safely bind an order to a booking.
+// Keep it unavailable until server-side order reconciliation is implemented.
+router.use(['/create-order', '/verify'], (_req, res) => {
+    res.status(503).json({ error: 'Online payments are temporarily unavailable. Please contact the studio.' });
+});
 // POST /api/payments/create-order - Create Razorpay payment order
 router.post('/create-order', async (req, res) => {
     try {
@@ -101,7 +106,7 @@ router.post('/verify', async (req, res) => {
 // POST /api/payments/manual-record - Record Offline Payments (Cash, UPI, Bank Transfer)
 router.post('/manual-record', authenticateToken, requireRole(['owner', 'manager']), async (req, res) => {
     const { booking_id, amount, payment_method, payment_type, notes } = req.body;
-    if (!booking_id || !amount || !payment_method) {
+    if (!booking_id || !Number.isFinite(Number(amount)) || Number(amount) <= 0 || !payment_method) {
         return res.status(400).json({ error: 'booking_id, amount, and payment_method are required' });
     }
     const booking = await db.prepare('SELECT * FROM bookings WHERE id = ?').get(booking_id);
@@ -119,10 +124,7 @@ router.post('/manual-record', authenticateToken, requireRole(['owner', 'manager'
     if (totalPaid >= booking.total_amount) {
         newPaymentStatus = 'fully_paid';
     }
-    let newBookingStatus = booking.booking_status;
-    if (booking.booking_status === 'pending' || booking.booking_status === 'awaiting_advance') {
-        newBookingStatus = 'confirmed';
-    }
+    const newBookingStatus = booking.booking_status;
     const newRemaining = Math.max(0, booking.total_amount - totalPaid);
     await db.prepare(`
     UPDATE bookings

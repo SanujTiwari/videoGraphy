@@ -4,23 +4,13 @@ import { LightboxModal } from '../components/LightboxModal';
 import { PageHeader } from '../components/PageHeader';
 import { Play } from 'lucide-react';
 
-const u = (id) => `https://images.unsplash.com/${id}?auto=format&fit=crop&w=1200&q=80`;
-
-const ITEMS = [
-    { id: 1, title: 'Royal Baraat Entry', category: 'Wedding', media_type: 'photo', url: u('photo-1519741497674-611481863552') },
-    { id: 2, title: 'Sunset Pre-Wedding', category: 'Pre-wedding', media_type: 'photo', url: u('photo-1511285560929-80b456fea0bc') },
-    { id: 3, title: 'Haldi Ceremony', category: 'Haldi', media_type: 'photo', url: u('photo-1537633552985-df8429e8048b') },
-    { id: 4, title: 'Aerial Venue View', category: 'Drone', media_type: 'photo', url: u('photo-1508614589041-895b88991e3e') },
-    { id: 5, title: 'Reception Evening', category: 'Reception', media_type: 'photo', url: u('photo-1516035069371-29a1b244cc32') },
-    { id: 6, title: 'Mehendi Details', category: 'Mehendi', media_type: 'photo', url: u('photo-1492684223066-81342ee5ff30') },
-];
-
 export const Portfolio = () => {
     const [filter, setFilter] = useState('All');
     const [active, setActive] = useState(null);
     const [uploaded, setUploaded] = useState([]);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState('');
 
-    // Media uploaded by the admin are shown first, then sample items
     useEffect(() => {
         apiRequest('/gallery')
             .then((data) => setUploaded((data.photos || []).map((p) => ({
@@ -30,16 +20,20 @@ export const Portfolio = () => {
                 media_type: p.media_type === 'video' ? 'video' : 'photo',
                 url: p.image_url?.startsWith('http') ? p.image_url : (SERVER_URL + p.image_url)
             }))))
-            .catch(() => {});
+            .catch((err) => setError(err.message))
+            .finally(() => setLoading(false));
     }, []);
 
-    const allItems = [...uploaded, ...ITEMS];
+    const allItems = uploaded;
     const CATEGORIES = ['All', ...Array.from(new Set(allItems.map((i) => i.category)))];
     const shown = filter === 'All' ? allItems : allItems.filter((i) => i.category === filter);
 
     return (<>
       <PageHeader eyebrow="Visual Masterpieces" title="Portfolio & Films" subtitle="Browse our work by event category."/>
       <section className="max-w-7xl mx-auto px-4 py-16">
+        {loading && <p className="text-center text-sm">Loading portfolio...</p>}
+        {error && <p className="text-center text-sm text-red-600">{error}</p>}
+        {!loading && !error && allItems.length === 0 && <p className="text-center text-sm text-charcoal-500">Our portfolio will appear here once photos are added.</p>}
         <div className="flex flex-wrap justify-center gap-2 mb-10">
           {CATEGORIES.map((c) => (<button key={c} onClick={() => setFilter(c)} className={`px-4 py-2 rounded-full text-xs font-semibold border transition-colors ${filter === c ? 'gold-gradient-bg text-white border-transparent' : 'bg-white text-charcoal-700 border-gold-300 hover:bg-gold-50'}`}>
               {c}

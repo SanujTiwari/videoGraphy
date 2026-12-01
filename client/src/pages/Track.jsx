@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Search } from 'lucide-react';
 import { PageHeader } from '../components/PageHeader';
-import { RazorpayModal } from '../components/RazorpayModal';
 import { PDFViewerModal } from '../components/PDFViewerModal';
 import { apiRequest } from '../api';
 export const Track = () => {
@@ -11,7 +10,6 @@ export const Track = () => {
     const [booking, setBooking] = useState(null);
     const [error, setError] = useState('');
     const [loading, setLoading] = useState(false);
-    const [paying, setPaying] = useState(false);
     const [invoice, setInvoice] = useState(null);
     const lookup = async (value = ref) => {
         if (!value.trim())
@@ -36,7 +34,7 @@ export const Track = () => {
             lookup(initial);
     }, []);
     return (<>
-      <PageHeader eyebrow="Booking Status" title="Track Your Booking" subtitle="Enter the booking reference you received after submitting your request."/>
+      <PageHeader eyebrow="Booking Status" title="Track Your Booking" subtitle="Sign in with the email used for your booking, then enter your booking reference."/>
       <section className="max-w-3xl mx-auto px-4 py-16 space-y-8">
         <form onSubmit={(e) => { e.preventDefault(); lookup(); }} className="flex flex-col sm:flex-row gap-3">
           <input value={ref} onChange={(e) => setRef(e.target.value)} placeholder="e.g. AV-2026-1001" className="flex-1 rounded-full border border-gold-300 bg-white px-5 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-gold-400"/>
@@ -78,13 +76,12 @@ export const Track = () => {
             </div>
 
             <div className="flex flex-wrap gap-3">
-              {booking.payment_status !== 'fully_paid' && booking.booking_status !== 'cancelled' && booking.booking_status !== 'rejected' && (<button onClick={() => setPaying(true)} className="gold-gradient-bg text-white px-6 py-2.5 rounded-full text-sm font-semibold">Pay Now</button>)}
+              {booking.payment_status !== 'fully_paid' && <p className="text-sm text-charcoal-600">Online payments are temporarily unavailable. Please contact the studio.</p>}
               <button onClick={() => setInvoice(`INV-${booking.booking_ref}`)} className="border border-gold-400 text-gold-700 px-6 py-2.5 rounded-full text-sm font-semibold">View Invoice</button>
             </div>
           </div>)}
       </section>
 
-      {paying && booking && (<RazorpayModal booking={booking} onClose={() => setPaying(false)} onPaymentSuccess={() => { setPaying(false); lookup(booking.booking_ref); }}/>)}
       {invoice && <PDFViewerModal invoiceNumber={invoice} onClose={() => setInvoice(null)}/>}
     </>);
 };

@@ -1,10 +1,10 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { io } from 'socket.io-client';
 import { useAuth } from './AuthContext';
-import { apiRequest } from '../api';
+import { apiRequest, SERVER_URL } from '../api';
 const NotificationContext = createContext(undefined);
 export const NotificationProvider = ({ children }) => {
-    const { user } = useAuth();
+    const { user, token } = useAuth();
     const [notifications, setNotifications] = useState([]);
     const [unreadCount, setUnreadCount] = useState(0);
     const [activeToast, setActiveToast] = useState(null);
@@ -25,10 +25,8 @@ export const NotificationProvider = ({ children }) => {
         if (isManagerOrOwner) {
             fetchNotifications();
             // Connect WebSockets
-            const socket = io('http://localhost:5000');
-            socket.emit('join_manager_room');
+            const socket = io(SERVER_URL, { auth: { token } });
             socket.on('manager_notification', (data) => {
-                console.log('⚡ INSTANT WEBSOCKET BOOKING NOTIFICATION RECEIVED:', data);
                 // Show floating Gold Toast Popup
                 setActiveToast(data);
                 // Prepend to notification list
@@ -46,7 +44,7 @@ export const NotificationProvider = ({ children }) => {
                 socket.disconnect();
             };
         }
-    }, [user]);
+    }, [user, token]);
     const markAsRead = async (id) => {
         try {
             await apiRequest(`/admin/notifications/admin/${id}/read`, { method: 'PATCH' });

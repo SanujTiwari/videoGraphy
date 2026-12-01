@@ -47,14 +47,14 @@ export const BookingProvider = ({ children }) => {
         setDraft(initialDraft);
         setCurrentStep(1);
     };
-    const calculateTotals = () => {
+    const calculateTotals = (advancePercentage) => {
         const pkgPrice = draft.package_price || 0;
         const addOnsTotal = draft.add_ons.reduce((acc, a) => acc + a.price * a.quantity, 0);
         const rawTotal = pkgPrice + addOnsTotal;
         const discount = draft.discount_amount || 0;
         const finalTotal = Math.max(0, rawTotal - discount);
-        const advanceRequired = Math.round(finalTotal * 0.3); // 30% advance
-        const balanceRemaining = finalTotal - advanceRequired;
+        const advanceRequired = advancePercentage == null ? null : Math.round(finalTotal * advancePercentage / 100);
+        const balanceRemaining = advanceRequired == null ? null : finalTotal - advanceRequired;
         return { rawTotal, discount, finalTotal, advanceRequired, balanceRemaining };
     };
     return (<BookingContext.Provider value={{

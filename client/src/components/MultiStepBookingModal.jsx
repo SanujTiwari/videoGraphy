@@ -1,8 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { X, Check, Sparkles, Calendar, ArrowRight, ArrowLeft, ShieldCheck, Tag, Info } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { useBooking } from '../context/BookingContext';
 import { useAuth } from '../context/AuthContext';
+import { useStudioSettings } from '../context/useStudioSettings';
 import { apiRequest } from '../api';
 const EVENT_TYPES = [
     'Wedding',
@@ -16,26 +17,28 @@ const EVENT_TYPES = [
     'Baby Shoot',
     'Other Event',
 ];
-const AVAILABLE_ADDONS = [
-    { id: 1, name: '4K Aerial Drone Coverage', price: 15000, quantity: 1 },
-    { id: 2, name: 'Extra Senior Candid Photographer', price: 12000, quantity: 1 },
-    { id: 3, name: 'Extra Cinematic Videographer', price: 15000, quantity: 1 },
-    { id: 4, name: 'Jimmy Jib Crane Camera Setup (24-ft)', price: 20000, quantity: 1 },
-    { id: 5, name: 'Luxury Velvet Canvera Album (40 Pages)', price: 10000, quantity: 1 },
-    { id: 6, name: 'Custom Framed Canvas (24x36 inch)', price: 6000, quantity: 1 },
-    { id: 7, name: '60-Second Instagram Reel / Teaser', price: 5000, quantity: 1 },
-    { id: 8, name: 'Multi-Cam 4K Live Streaming', price: 18000, quantity: 1 },
-];
 export const MultiStepBookingModal = () => {
     const { isWizardOpen, closeWizard, currentStep, setCurrentStep, draft, setDraft, calculateTotals, resetDraft } = useBooking();
     const { user } = useAuth();
+    const studioSettings = useStudioSettings();
     const [packages, setPackages] = useState([]);
+    const [availableAddons, setAvailableAddons] = useState([]);
+    const [catalogError, setCatalogError] = useState('');
     const [couponInput, setCouponInput] = useState('');
     const [couponMsg, setCouponMsg] = useState(null);
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [submittedBooking, setSubmittedBooking] = useState(null);
+    const [notificationWarning, setNotificationWarning] = useState('');
+    const requestKey = useRef(sessionStorage.getItem('anmol_booking_request_key'));
     const [availabilityMsg, setAvailabilityMsg] = useState(null);
     const [isCheckingDate, setIsCheckingDate] = useState(false);
+    const finishBooking = () => {
+        closeWizard();
+        resetDraft();
+        requestKey.current = null;
+        sessionStorage.removeItem('anmol_booking_request_key');
+        setNotificationWarning('');
+    };
     // Auto-fill logged-in customer info
     useEffect(() => {
         if (user && !draft.customer_name) {
@@ -52,12 +55,15 @@ export const MultiStepBookingModal = () => {
         if (isWizardOpen) {
             apiRequest('/packages')
                 .then((data) => setPackages(data.packages || []))
-                .catch(() => { });
+                .catch((err) => setCatalogError(err.message));
+            apiRequest('/packages/addons')
+                .then((data) => setAvailableAddons((data.add_ons || []).map((a) => ({ ...a, quantity: 1 }))))
+                .catch((err) => setCatalogError(err.message));
         }
     }, [isWizardOpen]);
     if (!isWizardOpen)
         return null;
-    const totals = calculateTotals();
+    const totals = calculateTotals(studioSettings?.advance_percentage);
     // Step 5: Check date availability
     const checkDateAvailability = async (selectedDate, start, end) => {
         if (!selectedDate)
@@ -65,19 +71,10 @@ export const MultiStepBookingModal = () => {
         setIsCheckingDate(true);
         setAvailabilityMsg(null);
         try {
-            const res = await apiRequest('/availability');
-            const isBlocked = (res.blocked_dates || []).some((b) => b.date === selectedDate);
-            // An approved booking on the same date with overlapping time also blocks the slot
-            const isTaken = (res.booked_events || []).some((b) => b.event_date === selectedDate && start < b.event_end_time && b.event_start_time < end);
-            if (isBlocked) {
-                setAvailabilityMsg('⚠️ Studio is closed on this date. Please select an alternative date.');
-            }
-            else if (isTaken) {
-                setAvailabilityMsg('⚠️ This date and time is already booked. Please select another date or time.');
-            }
-            else {
-                setAvailabilityMsg('✅ Date is Available! Anmol VideoGraphy master crew is ready for your event.');
-            }
+            const query = new URLSearchParams({ date: selectedDate, start_time: start, end_time: end });
+            if (draft.package_id) query.set('package_id', draft.package_id);
+            const res = await apiRequest(`/availability/check?${query}`);
+            setAvailabilityMsg(res.available ? 'This date and time is available for a booking request.' : res.reason);
         }
         catch (err) {
             setAvailabilityMsg('Could not check availability right now. We will confirm it after you submit.');
@@ -134,13 +131,18 @@ export const MultiStepBookingModal = () => {
                 special_requirements: draft.special_requirements,
                 add_ons: draft.add_ons,
                 coupon_code: draft.coupon_code,
-                customer_id: user?.id || null,
             };
+            if (!requestKey.current) {
+                requestKey.current = crypto.randomUUID();
+                sessionStorage.setItem('anmol_booking_request_key', requestKey.current);
+            }
             const res = await apiRequest('/bookings', {
                 method: 'POST',
+                headers: { 'Idempotency-Key': requestKey.current },
                 body: JSON.stringify(payload),
             });
             setSubmittedBooking(res.booking);
+            setNotificationWarning(res.notification_warning || '');
             setCurrentStep(7);
             // Trigger Celebration Confetti
             try {
@@ -174,7 +176,7 @@ export const MultiStepBookingModal = () => {
               <h3 className="font-serif text-xl font-bold tracking-wide text-white">Reserve Your Wedding Story</h3>
             </div>
           </div>
-          <button onClick={closeWizard} className="text-charcoal-400 hover:text-white p-2 rounded-full hover:bg-white/10 transition-colors">
+          <button onClick={currentStep === 7 ? finishBooking : closeWizard} className="text-charcoal-400 hover:text-white p-2 rounded-full hover:bg-white/10 transition-colors">
             <X className="w-6 h-6"/>
           </button>
         </div>
@@ -272,7 +274,9 @@ export const MultiStepBookingModal = () => {
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {AVAILABLE_ADDONS.map((addon) => {
+                {catalogError && <p className="text-sm text-red-600">{catalogError}</p>}
+                {!catalogError && availableAddons.length === 0 && <p className="text-sm text-charcoal-500">No add-ons are available right now.</p>}
+                {availableAddons.map((addon) => {
                 const isSelected = draft.add_ons.some((a) => a.id === addon.id);
                 return (<div key={addon.id} onClick={() => handleToggleAddOn(addon)} className={`cursor-pointer p-4 rounded-xl border transition-all flex items-center justify-between ${isSelected
                         ? 'bg-gold-50 border-gold-500 text-charcoal-900 shadow-sm font-semibold'
@@ -411,12 +415,12 @@ export const MultiStepBookingModal = () => {
                     <span className="gold-gradient-text text-base">₹{totals.finalTotal.toLocaleString()}</span>
                   </div>
                   <div className="flex justify-between text-gold-700 font-bold bg-gold-50 p-2.5 rounded-lg border border-gold-200">
-                    <span>Required 30% Advance Deposit:</span>
-                    <span>₹{totals.advanceRequired.toLocaleString()}</span>
+                    <span>Required Advance Deposit{studioSettings?.advance_percentage != null ? ` (${studioSettings.advance_percentage}%)` : ''}:</span>
+                    <span>{totals.advanceRequired == null ? 'To be confirmed' : `₹${totals.advanceRequired.toLocaleString()}`}</span>
                   </div>
                   <div className="flex justify-between text-charcoal-600 text-[11px]">
                     <span>Remaining Balance Due on Event Day:</span>
-                    <span>₹{totals.balanceRemaining.toLocaleString()}</span>
+                    <span>{totals.balanceRemaining == null ? 'To be confirmed' : `₹${totals.balanceRemaining.toLocaleString()}`}</span>
                   </div>
                 </div>
               </div>
@@ -435,8 +439,9 @@ export const MultiStepBookingModal = () => {
 
               <h4 className="font-serif text-3xl font-bold text-charcoal-900">Booking Request Submitted!</h4>
               <p className="text-xs text-charcoal-600 max-w-md mx-auto">
-                Thank you <strong>{submittedBooking.customer_name}</strong>! Your request has been recorded and transmitted to Studio Manager.
+                Thank you <strong>{submittedBooking.customer_name}</strong>! Your request has been recorded for the studio to review.
               </p>
+              {notificationWarning && <p role="alert" className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-xl p-3">{notificationWarning}</p>}
 
               <div className="bg-white p-6 rounded-2xl border-2 border-gold-400/50 max-w-md mx-auto shadow-lg space-y-3 text-xs text-left">
                 <div className="flex items-center justify-between pb-3 border-b border-gold-200">
@@ -455,10 +460,7 @@ export const MultiStepBookingModal = () => {
               </div>
 
               <div className="pt-4 flex flex-col sm:flex-row items-center justify-center gap-4">
-                <button onClick={() => {
-                closeWizard();
-                resetDraft();
-            }} className="gold-gradient-bg text-white font-semibold text-xs px-8 py-3 rounded-full shadow-gold-glow">
+                <button onClick={finishBooking} className="gold-gradient-bg text-white font-semibold text-xs px-8 py-3 rounded-full shadow-gold-glow">
                   Done
                 </button>
               </div>
