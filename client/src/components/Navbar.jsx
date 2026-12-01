@@ -42,6 +42,7 @@ export const Navbar = () => {
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
 
   const userMenuRef = useRef(null);
+  const mobileUserMenuRef = useRef(null);
 
   const navigate = useNavigate();
 
@@ -54,10 +55,9 @@ export const Navbar = () => {
 
   useEffect(() => {
     const handleClickOutside = (event) => {
-      if (
-        userMenuRef.current &&
-        !userMenuRef.current.contains(event.target)
-      ) {
+      const inDesktop = userMenuRef.current && userMenuRef.current.contains(event.target);
+      const inMobile = mobileUserMenuRef.current && mobileUserMenuRef.current.contains(event.target);
+      if (!inDesktop && !inMobile) {
         setIsUserMenuOpen(false);
       }
     };
@@ -489,16 +489,72 @@ export const Navbar = () => {
             </button>
 
             {user && (
-              <button
-                type="button"
-                onClick={() =>
-                  setIsUserMenuOpen((previous) => !previous)
-                }
-                className="shrink-0 p-1.5 sm:p-2 text-charcoal-800"
-                aria-label="Account"
-              >
-                <UserCircle className="w-6 h-6" />
-              </button>
+              <div className="relative" ref={mobileUserMenuRef}>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setIsUserMenuOpen((previous) => !previous)
+                  }
+                  className="shrink-0 p-1.5 sm:p-2 text-charcoal-800"
+                  aria-label="Account"
+                  aria-expanded={isUserMenuOpen}
+                >
+                  <UserCircle className="w-6 h-6" />
+                </button>
+                {isUserMenuOpen && (
+                  <div className="user-dropdown">
+                    <div className="user-dropdown-header">
+                      <div className="user-avatar">
+                        {isManagerOrOwner
+                          ? 'A'
+                          : user?.full_name || user?.name
+                          ? (user.full_name || user.name).charAt(0).toUpperCase()
+                          : 'U'}
+                      </div>
+                      <div className="min-w-0">
+                        <p className="user-dropdown-name truncate">
+                          {isManagerOrOwner
+                            ? (user?.full_name || user?.name || 'Studio Admin')
+                            : (user?.full_name || user?.name || 'Customer')}
+                        </p>
+                        <p className="user-dropdown-email truncate">{user?.email}</p>
+                      </div>
+                    </div>
+                    <div className="user-dropdown-body">
+                      {isManagerOrOwner ? (
+                        <>
+                          <Link to="/admin/dashboard" onClick={() => setIsUserMenuOpen(false)} className="user-dropdown-item">
+                            <Shield className="user-dropdown-icon" /><span>Dashboard</span>
+                          </Link>
+                          <Link to="/admin/dashboard?tab=bookings" onClick={() => setIsUserMenuOpen(false)} className="user-dropdown-item">
+                            <Calendar className="user-dropdown-icon" /><span>Bookings</span>
+                          </Link>
+                          <Link to="/admin/dashboard?tab=settings" onClick={() => setIsUserMenuOpen(false)} className="user-dropdown-item">
+                            <Settings className="user-dropdown-icon" /><span>Settings</span>
+                          </Link>
+                        </>
+                      ) : (
+                        <>
+                          <Link to="/portal?tab=profile" onClick={() => setIsUserMenuOpen(false)} className="user-dropdown-item">
+                            <User className="user-dropdown-icon" /><span>Profile</span>
+                          </Link>
+                          <Link to="/portal?tab=bookings" onClick={() => setIsUserMenuOpen(false)} className="user-dropdown-item">
+                            <Calendar className="user-dropdown-icon" /><span>Your Bookings</span>
+                          </Link>
+                          <Link to="/packages" onClick={() => setIsUserMenuOpen(false)} className="user-dropdown-item">
+                            <Package className="user-dropdown-icon" /><span>Explore Packages</span>
+                          </Link>
+                        </>
+                      )}
+                    </div>
+                    <div className="user-dropdown-footer">
+                      <button type="button" onClick={handleLogout} className="user-dropdown-logout">
+                        <LogOut className="w-[17px] h-[17px]" /><span>Logout</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
             )}
 
 

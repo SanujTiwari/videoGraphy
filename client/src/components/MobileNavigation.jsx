@@ -38,14 +38,14 @@ export function MobileNavigation() {
   return (
     <nav
       aria-label="Mobile navigation"
-      className="fixed inset-x-0 bottom-0 z-40 flex border-t border-gold-200/70 bg-white/95 backdrop-blur-md shadow-[0_-4px_20px_rgba(0,0,0,0.06)] pb-[env(safe-area-inset-bottom)] md:hidden"
+      className="fixed inset-x-0 bottom-0 z-40 flex border-t border-gold-200/70 bg-white/95 backdrop-blur-md shadow-[0_-4px_20px_rgba(0,0,0,0.06)] pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] md:hidden"
     >
       {items.map(({ label, to, Icon, badge, active }) => (
         <Link
           key={label}
           to={to}
           aria-current={active ? 'page' : undefined}
-          className={`relative flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 px-1 text-[10px] transition-colors ${
+          className={`relative flex min-h-[52px] flex-1 flex-col items-center justify-center gap-1 px-1 py-1 text-[11px] leading-tight transition-colors ${
             active ? 'text-gold-700 font-bold' : 'text-charcoal-600 hover:text-charcoal-900'
           }`}
         >
