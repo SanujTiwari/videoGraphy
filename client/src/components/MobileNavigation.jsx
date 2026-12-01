@@ -1,5 +1,5 @@
 import { Link, useLocation } from 'react-router-dom';
-import { Bell, CalendarDays, Camera, Home, LayoutDashboard, Settings, User } from 'lucide-react';
+import { Bell, CalendarDays, Camera, Home, LayoutDashboard, LogIn, Package, Search, Settings, User } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useNotifications } from '../context/NotificationContext';
 
@@ -8,12 +8,18 @@ export function MobileNavigation() {
   const { unreadCount } = useNotifications();
   const location = useLocation();
 
-  if (!user) return null;
-
-  const isAdmin = user.role === 'owner' || user.role === 'manager' || user.role === 'admin';
+  const isAdmin = user && (user.role === 'owner' || user.role === 'manager' || user.role === 'admin');
   const currentTab = new URLSearchParams(location.search).get('tab');
 
-  const items = isAdmin
+  const items = !user
+    ? [
+        { label: 'Home', to: '/', Icon: Home, active: location.pathname === '/' },
+        { label: 'Packages', to: '/packages', Icon: Package, active: location.pathname === '/packages' },
+        { label: 'Gallery', to: '/portfolio', Icon: Camera, active: location.pathname === '/portfolio' },
+        { label: 'Track', to: '/track', Icon: Search, active: location.pathname === '/track' },
+        { label: 'Sign In', to: '/login', Icon: LogIn, active: location.pathname === '/login' },
+      ]
+    : isAdmin
     ? [
         { label: 'Dashboard', to: '/admin/dashboard?tab=overview', Icon: LayoutDashboard, active: location.pathname === '/admin/dashboard' && (!currentTab || currentTab === 'overview') },
         { label: 'Bookings', to: '/admin/dashboard?tab=bookings', Icon: CalendarDays, active: location.pathname === '/admin/dashboard' && currentTab === 'bookings' },

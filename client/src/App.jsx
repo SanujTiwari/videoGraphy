@@ -43,9 +43,8 @@ function RequireRole({ roles, children }) {
 }
 function Layout() {
     const { pathname } = useLocation();
-    const { user } = useAuth();
     const isAdmin = pathname.startsWith('/admin');
-    return (<div className={`min-h-screen flex flex-col ${user ? 'pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0' : ''}`}>
+    return (<div className="min-h-screen flex flex-col pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0">
       <Navbar />
       <main className="flex-1">
         <Suspense fallback={<div className="py-32 text-center text-charcoal-500">Loading page…</div>}>

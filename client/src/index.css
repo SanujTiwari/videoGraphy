@@ -1596,3 +1596,21 @@ html.dark .mobile-nav-link:hover {
   color: #fbbf24 !important;
   background: #252b38 !important;
 }
+
+/* Dark/Black Cards & Mobile Bottom Bar Theme Adaptation */
+html.dark .bg-charcoal-900 {
+  background-color: #1d2433 !important;
+}
+html.dark .bg-charcoal-900\/95 {
+  background-color: rgba(29, 36, 51, 0.96) !important;
+}
+html.dark .bg-charcoal-800 {
+  background-color: #252d3f !important;
+}
+html.dark .border-charcoal-300 {
+  border-color: rgba(212, 175, 55, 0.38) !important;
+}
+html.dark nav[aria-label="Mobile navigation"] {
+  background-color: rgba(19, 23, 32, 0.96) !important;
+  border-top-color: rgba(212, 175, 55, 0.28) !important;
+}

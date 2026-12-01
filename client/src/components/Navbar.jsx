@@ -36,7 +36,7 @@ export const Navbar = () => {
   const { unreadCount } = useNotifications();
   const { openWizard } = useBooking();
   const studio = useStudioSettings();
-  const whatsappNumber = studio?.whatsapp_number?.replace(/\D/g, '');
+  const whatsappNumber = studio?.whatsapp_number?.replace(/\D/g, '') || '918383813876';
 
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
@@ -460,6 +460,23 @@ export const Navbar = () => {
           ====================================================== */}
 
           <div className="flex lg:hidden items-center gap-0 sm:gap-2 ml-auto">
+
+            <a
+              href={whatsappUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="p-2 rounded-full text-[#00c853] hover:bg-green-50"
+              aria-label="Chat with Anmol VideoGraphy on WhatsApp"
+              title="Chat on WhatsApp"
+            >
+              <img
+                src="/whatsapp.png"
+                alt="WhatsApp"
+                width="22"
+                height="22"
+                className="w-[22px] h-[22px] object-contain"
+              />
+            </a>
 
             <button
               type="button"
