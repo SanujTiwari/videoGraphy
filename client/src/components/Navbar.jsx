@@ -103,17 +103,18 @@ export const Navbar = () => {
               <Camera className="w-6 h-6" />
             </div>
 
-            <div className="flex flex-col leading-none">
+            <div className="flex flex-col items-start text-left leading-none">
 
-              <span className="navbar-logo-anmol font-serif text-[15px] sm:text-[24px] xl:text-[27px] font-bold tracking-tight text-[#292929] whitespace-nowrap">
-                Anmol{' '}
-                <span className="navbar-logo-videography text-[#98721F] font-normal">
-                  VideoGraphy
-                </span>
+              <span className="navbar-logo-anmol font-serif text-[13px] sm:text-[16px] xl:text-[17px] font-semibold tracking-wide text-[#292929] leading-tight whitespace-nowrap">
+                Anmol
               </span>
 
-              <span className="hidden sm:block mt-1 text-[9px] tracking-[0.18em] uppercase text-charcoal-400 font-sans whitespace-nowrap">
-                Wedding Studio & Management
+              <span className="navbar-logo-videography font-serif text-[17px] sm:text-[23px] xl:text-[25px] font-bold tracking-tight text-[#98721F] leading-none mt-0.5 whitespace-nowrap">
+                Videography
+              </span>
+
+              <span className="mt-1 text-[7.5px] sm:text-[9px] tracking-[0.14em] sm:tracking-[0.18em] uppercase text-charcoal-500 font-sans leading-none whitespace-nowrap">
+                Wedding Studio &amp; Management
               </span>
 
             </div>

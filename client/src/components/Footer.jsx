@@ -35,12 +35,20 @@ export const Footer = () => {
             {/* Brand Info */}
             <div className="space-y-4">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-full gold-gradient-bg flex items-center justify-center text-white shadow-md">
+                <div className="w-10 h-10 rounded-full gold-gradient-bg flex items-center justify-center text-white shadow-md shrink-0">
                   <Camera className="w-5 h-5"/>
                 </div>
-                <span className="font-serif text-2xl font-bold text-white tracking-wide">
-                  Anmol <span className="gold-gradient-text">VideoGraphy</span>
-                </span>
+                <div className="flex flex-col items-start text-left leading-none">
+                  <span className="font-serif text-base font-semibold tracking-wide text-white leading-tight whitespace-nowrap">
+                    Anmol
+                  </span>
+                  <span className="font-serif text-2xl font-bold tracking-tight text-[#fbbf24] leading-none mt-0.5 whitespace-nowrap">
+                    Videography
+                  </span>
+                  <span className="mt-1 text-[9px] tracking-[0.18em] uppercase text-charcoal-400 font-sans leading-none whitespace-nowrap">
+                    Wedding Studio &amp; Management
+                  </span>
+                </div>
               </div>
               <p className="text-charcoal-300 text-sm leading-relaxed">
                 Capturing eternal wedding memories with cinematic film craft, grand aerial views, and candid photo storytelling across Jharkhand and India.
