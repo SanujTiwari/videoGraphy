@@ -16,10 +16,13 @@ import {
   ChevronDown,
   UserCircle,
   Package,
-  Clock
+  Clock,
+  Sun,
+  Moon
 } from 'lucide-react';
 
 import { useAuth } from '../context/AuthContext';
+import { useTheme } from '../context/ThemeContext';
 import { useNotifications } from '../context/NotificationContext';
 import { useBooking } from '../context/BookingContext';
 import { useStudioSettings } from '../context/useStudioSettings';
@@ -29,6 +32,7 @@ const WHATSAPP_MESSAGE =
 
 export const Navbar = () => {
   const { user, logout } = useAuth();
+  const { isDark, toggleTheme } = useTheme();
   const { unreadCount } = useNotifications();
   const { openWizard } = useBooking();
   const studio = useStudioSettings();
@@ -162,6 +166,16 @@ export const Navbar = () => {
           ====================================================== */}
 
           <div className="hidden lg:flex items-center gap-3 ml-auto shrink-0">
+
+            <button
+              type="button"
+              onClick={toggleTheme}
+              className="theme-toggle-btn p-2.5 rounded-full border border-gold-300/50 bg-white/80 text-charcoal-800 hover:bg-gold-50 hover:text-gold-700 transition-all"
+              aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+              title={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+            >
+              {isDark ? <Sun className="w-[18px] h-[18px] text-amber-400" /> : <Moon className="w-[18px] h-[18px]" />}
+            </button>
 
             {/* ADMIN NOTIFICATION */}
 
@@ -446,6 +460,15 @@ export const Navbar = () => {
           ====================================================== */}
 
           <div className="flex lg:hidden items-center gap-0 sm:gap-2 ml-auto">
+
+            <button
+              type="button"
+              onClick={toggleTheme}
+              className="theme-toggle-btn p-2 rounded-full text-charcoal-800"
+              aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+            >
+              {isDark ? <Sun className="w-5 h-5 text-amber-400" /> : <Moon className="w-5 h-5" />}
+            </button>
 
             {user && (
               <button

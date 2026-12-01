@@ -1,6 +1,7 @@
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { lazy, Suspense, useEffect } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { ThemeProvider } from './context/ThemeContext';
 import { NotificationProvider } from './context/NotificationContext';
 import { BookingProvider } from './context/BookingContext';
 import { Navbar } from './components/Navbar';
@@ -76,14 +77,16 @@ function Layout() {
     </div>);
 }
 export default function App() {
-    return (<BrowserRouter>
-      <AuthProvider>
-        <NotificationProvider>
-          <BookingProvider>
-            <ScrollToTop />
-            <Layout />
-          </BookingProvider>
-        </NotificationProvider>
-      </AuthProvider>
-    </BrowserRouter>);
+    return (<ThemeProvider>
+      <BrowserRouter>
+        <AuthProvider>
+          <NotificationProvider>
+            <BookingProvider>
+              <ScrollToTop />
+              <Layout />
+            </BookingProvider>
+          </NotificationProvider>
+        </AuthProvider>
+      </BrowserRouter>
+    </ThemeProvider>);
 }

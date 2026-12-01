@@ -1361,3 +1361,238 @@ header .max-w-\[1450px\] {
     transition: none !important;
   }
 }
+
+
+/* =========================================================
+   THEME TRANSITION & DARK MODE SYSTEM
+   ========================================================= */
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(root) {
+  z-index: 1;
+}
+
+::view-transition-new(root) {
+  z-index: 9999;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation: none !important;
+  }
+}
+
+html.dark {
+  color-scheme: dark;
+}
+
+html.dark body {
+  background-color: #0f1115 !important;
+  color: #f1f5f9 !important;
+}
+
+html.dark ::-webkit-scrollbar-track {
+  background: #141821;
+}
+
+/* Surfaces */
+html.dark .bg-ivory-100 {
+  background-color: #0f1115 !important;
+}
+html.dark .bg-ivory-100\/95 {
+  background-color: rgba(15, 17, 21, 0.95) !important;
+}
+html.dark .bg-ivory-50,
+html.dark .bg-gold-50 {
+  background-color: #161a23 !important;
+}
+html.dark .bg-ivory-200,
+html.dark .bg-slate-50,
+html.dark .bg-gray-50 {
+  background-color: #1c212c !important;
+}
+html.dark .bg-white {
+  background-color: #171b24 !important;
+}
+html.dark .bg-white\/95 {
+  background-color: rgba(23, 27, 36, 0.96) !important;
+}
+html.dark .bg-white\/90 {
+  background-color: rgba(23, 27, 36, 0.9) !important;
+}
+html.dark .bg-white\/80 {
+  background-color: rgba(23, 27, 36, 0.85) !important;
+}
+html.dark .glass-card {
+  background: rgba(23, 27, 36, 0.92) !important;
+  border-color: rgba(212, 175, 55, 0.25) !important;
+}
+
+/* Borders */
+html.dark .border-gold-200,
+html.dark .border-gold-200\/50,
+html.dark .border-gold-200\/60,
+html.dark .border-gold-200\/70,
+html.dark .border-gold-300,
+html.dark .border-gold-300\/30,
+html.dark .border-gold-300\/40,
+html.dark .border-gold-300\/50,
+html.dark .border-gold-300\/60,
+html.dark .border-blue-100,
+html.dark .border-blue-200\/30,
+html.dark .border-blue-200\/40 {
+  border-color: rgba(212, 175, 55, 0.26) !important;
+}
+
+/* Text Colors (Before Hover) */
+html.dark .text-charcoal-900,
+html.dark .text-slate-900,
+html.dark .text-gray-900 {
+  color: #f8fafc !important;
+}
+html.dark .text-charcoal-800,
+html.dark .text-slate-800,
+html.dark .text-gray-800 {
+  color: #f1f5f9 !important;
+}
+html.dark .text-charcoal-700,
+html.dark .text-slate-700,
+html.dark .text-gray-700 {
+  color: #e2e8f0 !important;
+}
+html.dark .text-charcoal-600,
+html.dark .text-slate-600,
+html.dark .text-gray-600 {
+  color: #cbd5e1 !important;
+}
+html.dark .text-charcoal-500,
+html.dark .text-charcoal-400,
+html.dark .text-slate-500,
+html.dark .text-gray-500 {
+  color: #94a3b8 !important;
+}
+html.dark .text-gold-700,
+html.dark .text-gold-800 {
+  color: #fbbf24 !important;
+}
+
+/* Hover States (Guaranteed Contrast After Hover) */
+html.dark .hover\:bg-gold-50:hover,
+html.dark .hover\:bg-ivory-100:hover,
+html.dark .hover\:bg-gray-50:hover,
+html.dark .hover\:bg-slate-100:hover,
+html.dark .hover\:bg-blue-50:hover {
+  background-color: #252b38 !important;
+  color: #ffffff !important;
+}
+html.dark .hover\:text-charcoal-900:hover,
+html.dark .hover\:text-charcoal-800:hover,
+html.dark .hover\:text-blue-600:hover {
+  color: #ffffff !important;
+}
+html.dark .hover\:text-gold-700:hover {
+  color: #fcd34d !important;
+}
+
+/* Form Controls */
+html.dark input:not([type="checkbox"]):not([type="radio"]),
+html.dark select,
+html.dark textarea {
+  background-color: #11141c !important;
+  color: #f8fafc !important;
+  border-color: rgba(212, 175, 55, 0.35) !important;
+}
+html.dark input::placeholder,
+html.dark textarea::placeholder {
+  color: #94a3b8 !important;
+}
+
+/* Navbar & Dropdown Overrides in Dark Mode */
+html.dark header {
+  background-color: rgba(15, 17, 21, 0.94) !important;
+  border-bottom-color: rgba(212, 175, 55, 0.22) !important;
+}
+html.dark .navbar-link {
+  color: #e2e8f0 !important;
+}
+html.dark .navbar-link:hover {
+  color: #fbbf24 !important;
+}
+html.dark .navbar-link::after {
+  background: #fbbf24 !important;
+}
+html.dark .track-booking-btn {
+  color: #fbbf24 !important;
+  background: rgba(23, 27, 36, 0.9) !important;
+  border-color: rgba(251, 191, 36, 0.45) !important;
+}
+html.dark .track-booking-btn:hover {
+  color: #111111 !important;
+  background: #fbbf24 !important;
+  border-color: #fbbf24 !important;
+}
+html.dark .user-menu-button {
+  color: #f1f5f9 !important;
+  background: #1c212c !important;
+  border-color: rgba(212, 175, 55, 0.35) !important;
+}
+html.dark .user-menu-button:hover,
+html.dark .user-menu-button.user-menu-active {
+  color: #fbbf24 !important;
+  background: #252b38 !important;
+  border-color: rgba(251, 191, 36, 0.6) !important;
+}
+html.dark .user-dropdown {
+  background: #171b24 !important;
+  border-color: rgba(212, 175, 55, 0.28) !important;
+  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.55) !important;
+}
+html.dark .user-dropdown-header {
+  background: #1c212c !important;
+  border-bottom-color: rgba(212, 175, 55, 0.2) !important;
+}
+html.dark .user-dropdown-name {
+  color: #f8fafc !important;
+}
+html.dark .user-dropdown-email {
+  color: #94a3b8 !important;
+}
+html.dark .user-dropdown-body,
+html.dark .user-dropdown-admin,
+html.dark .user-dropdown-footer {
+  background: #171b24 !important;
+  border-color: rgba(212, 175, 55, 0.2) !important;
+}
+html.dark .user-dropdown-item {
+  color: #e2e8f0 !important;
+}
+html.dark .user-dropdown-item svg {
+  color: #94a3b8 !important;
+}
+html.dark .user-dropdown-item:hover {
+  color: #fbbf24 !important;
+  background: #252b38 !important;
+}
+html.dark .user-dropdown-item:hover svg {
+  color: #fbbf24 !important;
+}
+html.dark .user-dropdown-logout {
+  color: #f87171 !important;
+}
+html.dark .user-dropdown-logout:hover {
+  color: #fecaca !important;
+  background: rgba(185, 28, 28, 0.25) !important;
+}
+html.dark .mobile-nav-link {
+  color: #e2e8f0 !important;
+}
+html.dark .mobile-nav-link:hover {
+  color: #fbbf24 !important;
+  background: #252b38 !important;
+}
