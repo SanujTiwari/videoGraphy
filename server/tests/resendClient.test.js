@@ -260,4 +260,58 @@ test('Resend free-plan client handles success, 403, 100/day quota, and failed de
     assert.match(bookingHtml, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
     assert.match(bookingHtml, /AV-9001/);
   });
+
+  await t.test('uses Brevo HTTPS API when BREVO_API_KEY is set and handles 401/429 safely', async () => {
+    const origFetch = global.fetch;
+    const origKey = process.env.BREVO_API_KEY;
+    const origSender = process.env.BREVO_SENDER_EMAIL;
+    let fetchCalls = [];
+    let nextStatus = 201;
+    let nextBody = { messageId: '<brevo-1>' };
+
+    global.fetch = async (url, opts) => {
+      fetchCalls.push({ url, opts });
+      return {
+        ok: nextStatus >= 200 && nextStatus < 300,
+        status: nextStatus,
+        async json() { return nextBody; },
+      };
+    };
+
+    try {
+      delete require.cache[clientPath];
+      process.env.BREVO_API_KEY = 'xkeysib-secret-test';
+      process.env.BREVO_SENDER_EMAIL = 'sanujvirat@gmail.com';
+      const brevoClient = require('../src/services/resendClient');
+
+      const okRes = await brevoClient.sendResendEmail({
+        to: ['videographyanmol@gmail.com'],
+        subject: 'Verify',
+        text: 'Hello',
+        html: '<p>Hello</p>',
+      });
+      assert.equal(okRes.ok, true);
+      assert.equal(okRes.id, '<brevo-1>');
+      assert.equal(fetchCalls[0].url, 'https://api.brevo.com/v3/smtp/email');
+
+      nextStatus = 401;
+      const authErr = await brevoClient.sendResendEmail({ to: ['a@b.test'], subject: 'S', text: 'T' });
+      assert.equal(authErr.ok, false);
+      assert.equal(authErr.retryable, false);
+      assert.equal(authErr.status, 403);
+      assert.doesNotMatch(authErr.safeMessage, /xkeysib-secret-test/);
+
+      nextStatus = 429;
+      const rateErr = await brevoClient.sendResendEmail({ to: ['a@b.test'], subject: 'S', text: 'T' });
+      assert.equal(rateErr.ok, false);
+      assert.equal(rateErr.retryable, false);
+      assert.equal(rateErr.status, 429);
+    } finally {
+      global.fetch = origFetch;
+      if (origKey === undefined) delete process.env.BREVO_API_KEY;
+      else process.env.BREVO_API_KEY = origKey;
+      if (origSender === undefined) delete process.env.BREVO_SENDER_EMAIL;
+      else process.env.BREVO_SENDER_EMAIL = origSender;
+    }
+  });
 });

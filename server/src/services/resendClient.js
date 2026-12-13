@@ -157,11 +157,106 @@ async function sendSmtpEmail(payload) {
   }
 }
 
+function resolveBrevoSender() {
+  const explicit = String(process.env.BREVO_SENDER_EMAIL || '').trim();
+  if (explicit) return explicit;
+  const smtpUser = String(process.env.SMTP_USER || '').trim();
+  if (smtpUser) return smtpUser;
+  const from = String(process.env.EMAIL_FROM || '').trim();
+  const match = from.match(/<([^>]+)>/);
+  const addr = (match ? match[1] : from).trim();
+  if (addr && !addr.toLowerCase().includes('onboarding@resend.dev')) return addr;
+  return '';
+}
+
+async function sendBrevoEmail(payload) {
+  const apiKey = String(process.env.BREVO_API_KEY || '').trim();
+  const senderEmail = resolveBrevoSender();
+  if (!apiKey || !senderEmail) {
+    return {
+      ok: false,
+      retryable: false,
+      status: 503,
+      code: 'not_configured',
+      safeMessage: 'Brevo sender email is not configured.',
+    };
+  }
+
+  const recipients = (Array.isArray(payload.to) ? payload.to : [payload.to])
+    .map((email) => String(email || '').trim())
+    .filter(Boolean)
+    .map((email) => ({ email }));
+
+  try {
+    const res = await fetch('https://api.brevo.com/v3/smtp/email', {
+      method: 'POST',
+      headers: {
+        'api-key': apiKey,
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({
+        sender: {
+          name: String(process.env.BREVO_SENDER_NAME || 'Anmol VideoGraphy').trim(),
+          email: senderEmail,
+        },
+        to: recipients,
+        subject: payload.subject,
+        textContent: payload.text,
+        ...(payload.html ? { htmlContent: payload.html } : {}),
+      }),
+    });
+
+    if (!res.ok) {
+      if (res.status === 401 || res.status === 403) {
+        return {
+          ok: false,
+          retryable: false,
+          status: 403,
+          code: 'forbidden',
+          safeMessage: 'Brevo API key or sender is not authorized.',
+        };
+      }
+      if (res.status === 429) {
+        return {
+          ok: false,
+          retryable: false,
+          status: 429,
+          code: 'rate_limited',
+          safeMessage: 'Brevo daily email limit reached. Please try again later.',
+        };
+      }
+      return {
+        ok: false,
+        retryable: true,
+        status: res.status || 502,
+        code: 'provider_error',
+        safeMessage: 'Email provider delivery failed.',
+      };
+    }
+
+    const data = await res.json().catch(() => ({}));
+    return { ok: true, id: data?.messageId || null };
+  } catch {
+    return {
+      ok: false,
+      retryable: true,
+      status: 502,
+      code: 'provider_error',
+      safeMessage: 'Email provider delivery failed.',
+    };
+  }
+}
+
 /**
- * Sends a single email via configured Gmail/SMTP (if SMTP_USER + SMTP_PASS are set)
- * or Resend's free plan (100/day & 3,000/month) with secret-safe error classification.
+ * Sends a single email via Brevo HTTPS API (if BREVO_API_KEY is set),
+ * Gmail/SMTP (if SMTP_USER + SMTP_PASS are set), or Resend's free plan.
  */
 async function sendResendEmail(payload, options = undefined) {
+  if (process.env.BREVO_API_KEY) {
+    return sendBrevoEmail(payload);
+  }
+
   if (process.env.SMTP_USER && process.env.SMTP_PASS) {
     const smtpRes = await sendSmtpEmail(payload);
     if (smtpRes.ok || !smtpRes.isNetworkBlock || !process.env.RESEND_API_KEY || !process.env.EMAIL_FROM) {
