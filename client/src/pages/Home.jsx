@@ -4,6 +4,8 @@ import { Sparkles, Play, Star, CheckCircle, ChevronRight, HelpCircle, ArrowRight
 import { PackageGrid } from '../components/PackageCard';
 import { ServiceCard } from '../components/ServiceCard';
 import { LightboxModal } from '../components/LightboxModal';
+import { HeroSlider } from '../components/HeroSlider';
+import { FeedbackSection } from '../components/FeedbackSection';
 import { useBooking } from '../context/BookingContext';
 import { apiRequest, SERVER_URL } from '../api';
 
@@ -187,33 +189,12 @@ export const Home = () => {
             </div>
           </div>
 
-          <div className="relative rounded-2xl overflow-hidden border border-gold-400/40 shadow-gold-glow">
-            <img src="https://images.unsplash.com/photo-1537633552985-df8429e8048b?auto=format&fit=crop&w=1000&q=80" alt="Anmol Master Camera Crew" className="w-full h-auto object-cover" />
-          </div>
+          <HeroSlider />
         </div>
       </section>
 
-      {/* CUSTOMER TESTIMONIALS */}
-      {reviews.length > 0 && (<section className="scroll-animate max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="text-center max-w-2xl mx-auto space-y-3 mb-12">
-          <span className="text-xs font-bold uppercase tracking-widest text-gold-600 gold-gradient-text">Happy Couples</span>
-          <h2 className="font-serif text-3xl sm:text-4xl font-bold text-charcoal-900">What Couples Say About Anmol VideoGraphy</h2>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          {reviews.slice(0, 3).map((rev) => (<div key={rev.id} className="bg-white p-6 rounded-3xl border border-gold-300/40 shadow-sm space-y-4">
-            <div className="flex items-center gap-1 text-amber-500">
-              {[...Array(rev.rating)].map((_, i) => (<Star key={i} className="w-4 h-4 fill-amber-400" />))}
-            </div>
-            <h4 className="font-serif font-bold text-base text-charcoal-900">"{rev.title}"</h4>
-            <p className="text-xs text-charcoal-600 leading-relaxed min-h-[60px]">"{rev.comment}"</p>
-            <div className="pt-3 border-t border-gold-100 flex items-center justify-between text-xs">
-              <span className="font-bold text-charcoal-800">{rev.customer_name}</span>
-              <span className="text-gold-600 font-semibold">{rev.event_type}</span>
-            </div>
-          </div>))}
-        </div>
-      </section>)}
+      {/* CUSTOMER FEEDBACK & REVIEWS */}
+      <FeedbackSection initialReviews={reviews} />
 
       {/* FREQUENTLY ASKED QUESTIONS */}
       <section className="scroll-animate max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">

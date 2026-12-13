@@ -5,8 +5,11 @@ import { useNotifications } from '../context/NotificationContext';
 import { MonthlyChart, Photos, AdminSettings } from './AdminTools';
 import { PackageManagement } from '../components/PackageManagement';
 import { AvailabilityManager } from '../components/AvailabilityManager';
+import { AlbumManager } from '../components/AlbumManager';
+import { HeroSliderManager } from '../components/HeroSliderManager';
+import { FeedbackManager } from '../components/FeedbackManager';
 const STATUSES = ['pending', 'under_review', 'awaiting_advance', 'confirmed', 'in_progress', 'editing', 'album_production', 'ready_for_delivery', 'completed', 'rejected', 'cancelled'];
-const TABS = ['overview', 'bookings', 'packages', 'photos', 'availability', 'notifications', 'inquiries', 'settings'];
+const TABS = ['overview', 'bookings', 'packages', 'photos', 'albums', 'slider', 'feedback', 'availability', 'notifications', 'inquiries', 'settings'];
 const money = (n) => `₹${Number(n || 0).toLocaleString()}`;
 const label = (s) => String(s).replace(/_/g, ' ');
 export const AdminDashboard = () => {
@@ -22,6 +25,9 @@ export const AdminDashboard = () => {
       {tab === 'bookings' && <Bookings />}
       {tab === 'packages' && <PackageManagement />}
       {tab === 'photos' && <Photos />}
+      {tab === 'albums' && <AlbumManager />}
+      {tab === 'slider' && <HeroSliderManager />}
+      {tab === 'feedback' && <FeedbackManager />}
       {tab === 'availability' && <AvailabilityManager />}
       {tab === 'settings' && <AdminSettings />}
       {tab === 'notifications' && <Notifications />}

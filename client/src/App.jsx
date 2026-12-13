@@ -15,6 +15,7 @@ const About = lazy(() => import('./pages/About').then((m) => ({ default: m.About
 const Services = lazy(() => import('./pages/Services').then((m) => ({ default: m.Services })));
 const Packages = lazy(() => import('./pages/Packages').then((m) => ({ default: m.Packages })));
 const Portfolio = lazy(() => import('./pages/Portfolio').then((m) => ({ default: m.Portfolio })));
+const Albums = lazy(() => import('./pages/Albums').then((m) => ({ default: m.Albums })));
 const Contact = lazy(() => import('./pages/Contact').then((m) => ({ default: m.Contact })));
 const Track = lazy(() => import('./pages/Track').then((m) => ({ default: m.Track })));
 const Login = lazy(() => import('./pages/Login').then((m) => ({ default: m.Login })));
@@ -47,13 +48,15 @@ function Layout() {
     return (<div className="min-h-screen flex flex-col pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0">
       <Navbar />
       <main className="flex-1">
-        <Suspense fallback={<div className="py-32 text-center text-charcoal-500">Loading page…</div>}>
+        <Suspense fallback={<div className="max-w-7xl mx-auto px-4 py-16 space-y-6 animate-pulse"><div className="h-10 bg-gold-100/70 rounded-2xl w-1/3 mx-auto"/><div className="grid sm:grid-cols-3 gap-6"><div className="h-56 bg-gold-100/50 rounded-3xl"/><div className="h-56 bg-gold-100/50 rounded-3xl"/><div className="h-56 bg-gold-100/50 rounded-3xl"/></div></div>}>
+        <div key={pathname} className="page-transition-enter">
         <Routes>
           <Route path="/" element={<Home />}/>
           <Route path="/about" element={<About />}/>
           <Route path="/services" element={<Services />}/>
           <Route path="/packages" element={<Packages />}/>
           <Route path="/portfolio" element={<Portfolio />}/>
+          <Route path="/albums" element={<Albums />}/>
           <Route path="/contact" element={<Contact />}/>
           <Route path="/track" element={<Track />}/>
           <Route path="/gallery/client/:token" element={<ClientGallery />}/>
@@ -66,6 +69,7 @@ function Layout() {
           <Route path="/admin/dashboard" element={<RequireRole roles={['owner', 'manager', 'admin']}><AdminDashboard /></RequireRole>}/>
           <Route path="*" element={<Navigate to="/" replace/>}/>
         </Routes>
+        </div>
         </Suspense>
       </main>
       {!isAdmin && <Footer />}

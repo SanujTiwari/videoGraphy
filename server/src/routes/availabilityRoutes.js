@@ -7,7 +7,7 @@ const router = Router();
 
 // GET /api/availability - Public availability calendar check
 router.get('/', async (req, res) => {
-    const blockedDates = await db.prepare('SELECT date, block_type, start_time, end_time FROM availability_blocks ORDER BY date ASC').all();
+    const blockedDates = await db.prepare('SELECT id, date, end_date, block_type, start_time, end_time, reason, is_active FROM availability_blocks WHERE COALESCE(is_active, 1) = 1 ORDER BY date ASC').all();
     const studio = await db.prepare('SELECT daily_booking_capacity FROM studio_settings LIMIT 1').get() || {};
     const maxCapacity = studio.daily_booking_capacity || 3;
 
@@ -213,38 +213,113 @@ router.delete('/admin/equipment/:id', authenticateToken, requireRole(['owner', '
 
 // --- MANUAL BLOCKS (Date, Time Slot, Team, Equipment, Capacity) ---
 
-// POST /api/availability/admin/blocks - Create manual block
-router.post('/admin/blocks', authenticateToken, requireRole(['owner', 'manager']), async (req, res) => {
-    const { date, block_type, start_time, end_time, target_team_id, target_equipment_id, max_capacity, reason } = req.body;
-    if (!validDate(date)) return res.status(400).json({ error: 'Enter a valid date (YYYY-MM-DD).' });
+async function validateBlockChange({ id = 0, date, end_date, type, start_time, end_time, target_team_id, target_equipment_id, max_capacity, is_active }) {
+    if (!validDate(date)) return { status: 400, error: 'Enter a valid start date (YYYY-MM-DD).' };
+    const effectiveEndDate = end_date && String(end_date).trim() ? String(end_date).trim() : date;
+    if (!validDate(effectiveEndDate)) return { status: 400, error: 'Enter a valid end date (YYYY-MM-DD).' };
+    if (effectiveEndDate < date) return { status: 400, error: 'End date cannot be earlier than start date.' };
+    const rangeDays = Math.round((Date.parse(`${effectiveEndDate}T00:00:00Z`) - Date.parse(`${date}T00:00:00Z`)) / 86400000);
+    if (rangeDays > 365) return { status: 400, error: 'Date range block cannot exceed 365 days.' };
 
-    const type = block_type || 'date';
     if (!['date', 'time_slot', 'team', 'equipment', 'capacity'].includes(type)) {
-        return res.status(400).json({ error: 'Invalid block type.' });
+        return { status: 400, error: 'Invalid block type.' };
     }
     if ((type === 'time_slot' || start_time || end_time) && (!validTime(start_time) || !validTime(end_time))) {
-        return res.status(400).json({ error: 'Enter a valid start and end time.' });
+        return { status: 400, error: 'Enter a valid start and end time.' };
     }
     if (type === 'team' && (!Number.isInteger(Number(target_team_id)) || Number(target_team_id) < 1)) {
-        return res.status(400).json({ error: 'Choose a valid team for this block.' });
+        return { status: 400, error: 'Choose a valid team for this block.' };
     }
     if (type === 'equipment' && (!Number.isInteger(Number(target_equipment_id)) || Number(target_equipment_id) < 1)) {
-        return res.status(400).json({ error: 'Choose valid equipment for this block.' });
+        return { status: 400, error: 'Choose valid equipment for this block.' };
     }
     if (type === 'capacity' && (!Number.isInteger(Number(max_capacity)) || Number(max_capacity) < 0)) {
-        return res.status(400).json({ error: 'Capacity blocks require a whole-number limit of zero or more.' });
+        return { status: 400, error: 'Capacity blocks require a whole-number limit of zero or more.' };
     }
+
+    if (is_active) {
+        // Check overlapping active blocks of the same scope
+        const overlapStmt = db.prepare(`
+            SELECT id, date, end_date, block_type, start_time, end_time, target_team_id, target_equipment_id
+            FROM availability_blocks
+            WHERE id != ?
+              AND COALESCE(is_active, 1) = 1
+              AND date <= ?
+              AND COALESCE(end_date, date) >= ?
+        `);
+        const overlapCandidates = typeof overlapStmt.all === 'function'
+            ? await overlapStmt.all(id || 0, effectiveEndDate, date)
+            : [];
+
+        for (const existing of overlapCandidates) {
+            const existingType = existing.block_type || 'date';
+            if (existingType !== type) continue;
+            if (type === 'date' || type === 'capacity') {
+                return { status: 409, error: `This date range overlaps an existing ${type === 'date' ? 'full-day' : 'capacity'} block (${existing.date}${existing.end_date && existing.end_date !== existing.date ? ` to ${existing.end_date}` : ''}).` };
+            }
+            if (type === 'team' && Number(existing.target_team_id) !== Number(target_team_id)) continue;
+            if (type === 'equipment' && Number(existing.target_equipment_id) !== Number(target_equipment_id)) continue;
+            if ((existing.start_time || '00:00') === (start_time || '00:00') && (existing.end_time || '00:00') === (end_time || '00:00')) {
+                return { status: 409, error: 'An overlapping block already exists for this schedule.' };
+            }
+        }
+
+        // Check existing confirmed/approved bookings in the range
+        if (type === 'date') {
+            const approvedMarks = APPROVED_STATUSES.map(() => '?').join(',');
+            const conflictStmt = db.prepare(`
+                SELECT booking_ref, event_date, customer_name
+                FROM bookings
+                WHERE event_date BETWEEN ? AND ?
+                  AND booking_status IN (${approvedMarks})
+                ORDER BY event_date ASC
+                LIMIT 3
+            `);
+            const conflictingBookings = typeof conflictStmt.all === 'function'
+                ? await conflictStmt.all(date, effectiveEndDate, ...APPROVED_STATUSES)
+                : [];
+
+            if (conflictingBookings.length > 0) {
+                const refs = conflictingBookings.map(b => `${b.booking_ref} (${b.event_date})`).join(', ');
+                return { status: 409, error: `Cannot block dates with existing confirmed bookings: ${refs}.` };
+            }
+        }
+    }
+
+    return { effectiveEndDate };
+}
+
+// POST /api/availability/admin/blocks - Create manual block
+router.post('/admin/blocks', authenticateToken, requireRole(['owner', 'manager']), async (req, res) => {
+    const { date, end_date, block_type, start_time, end_time, target_team_id, target_equipment_id, max_capacity, reason, is_active = 1 } = req.body;
+    const type = block_type || 'date';
+    const activeFlag = is_active === 0 || is_active === false ? 0 : 1;
+
+    const check = await validateBlockChange({
+        date,
+        end_date,
+        type,
+        start_time,
+        end_time,
+        target_team_id,
+        target_equipment_id,
+        max_capacity,
+        is_active: activeFlag,
+    });
+    if (check.error) return res.status(check.status).json({ error: check.error });
+
     try {
         const stmt = db.prepare(`
             INSERT INTO availability_blocks (
-                date, reason, created_by, block_type, start_time, end_time, 
-                target_team_id, target_equipment_id, max_capacity
+                date, end_date, reason, created_by, block_type, start_time, end_time,
+                target_team_id, target_equipment_id, max_capacity, is_active
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `);
 
-        await stmt.run(
+        const result = await stmt.run(
             date,
+            check.effectiveEndDate,
             reason || 'Studio Block',
             req.user?.full_name || 'Manager',
             type,
@@ -252,12 +327,14 @@ router.post('/admin/blocks', authenticateToken, requireRole(['owner', 'manager']
             end_time || null,
             target_team_id ? Number(target_team_id) : null,
             target_equipment_id ? Number(target_equipment_id) : null,
-            max_capacity !== undefined && max_capacity !== '' ? Number(max_capacity) : null
+            max_capacity !== undefined && max_capacity !== '' ? Number(max_capacity) : null,
+            activeFlag
         );
 
-        return res.status(201).json({ message: `Manual block created successfully on ${date}.` });
+        const label = check.effectiveEndDate !== date ? `${date} to ${check.effectiveEndDate}` : date;
+        return res.status(201).json({ id: Number(result.lastInsertRowid), message: `Manual block created successfully (${label}).` });
     } catch (err) {
-        if (err.code === '23P01') {
+        if (err.code === '23P01' || err.code === '23505') {
             const messages = {
                 time_slot: 'This time slot overlaps an existing blocked time slot.',
                 team: 'This team already has an overlapping block during the selected time.',
@@ -269,9 +346,82 @@ router.post('/admin/blocks', authenticateToken, requireRole(['owner', 'manager']
     }
 });
 
+// PATCH /api/availability/admin/blocks/:id - Edit or toggle manual block
+router.patch('/admin/blocks/:id', authenticateToken, requireRole(['owner', 'manager']), async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id < 1) return res.status(400).json({ error: 'Invalid block ID.' });
+    const existing = await db.prepare('SELECT * FROM availability_blocks WHERE id = ?').get(id);
+    if (!existing) return res.status(404).json({ error: 'Manual block not found.' });
+
+    const nextDate = req.body.date !== undefined ? req.body.date : existing.date;
+    const nextEndDate = req.body.end_date !== undefined ? (req.body.end_date || nextDate) : (existing.end_date || nextDate);
+    const nextType = req.body.block_type !== undefined ? req.body.block_type : (existing.block_type || 'date');
+    const nextStartTime = req.body.start_time !== undefined ? req.body.start_time : existing.start_time;
+    const nextEndTime = req.body.end_time !== undefined ? req.body.end_time : existing.end_time;
+    const nextTeamId = req.body.target_team_id !== undefined ? req.body.target_team_id : existing.target_team_id;
+    const nextEquipId = req.body.target_equipment_id !== undefined ? req.body.target_equipment_id : existing.target_equipment_id;
+    const nextMaxCap = req.body.max_capacity !== undefined ? req.body.max_capacity : existing.max_capacity;
+    const nextReason = req.body.reason !== undefined ? req.body.reason : existing.reason;
+    const nextActive = req.body.is_active !== undefined
+        ? (req.body.is_active === 0 || req.body.is_active === false ? 0 : 1)
+        : (existing.is_active ?? 1);
+
+    const check = await validateBlockChange({
+        id: existing.id,
+        date: nextDate,
+        end_date: nextEndDate,
+        type: nextType,
+        start_time: nextStartTime,
+        end_time: nextEndTime,
+        target_team_id: nextTeamId,
+        target_equipment_id: nextEquipId,
+        max_capacity: nextMaxCap,
+        is_active: nextActive,
+    });
+    if (check.error) return res.status(check.status).json({ error: check.error });
+
+    try {
+        await db.prepare(`
+            UPDATE availability_blocks
+            SET date = ?,
+                end_date = ?,
+                block_type = ?,
+                start_time = ?,
+                end_time = ?,
+                target_team_id = ?,
+                target_equipment_id = ?,
+                max_capacity = ?,
+                reason = ?,
+                is_active = ?,
+                updated_at = to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS')
+            WHERE id = ?
+        `).run(
+            nextDate,
+            check.effectiveEndDate,
+            nextType,
+            nextStartTime || null,
+            nextEndTime || null,
+            nextTeamId ? Number(nextTeamId) : null,
+            nextEquipId ? Number(nextEquipId) : null,
+            nextMaxCap !== undefined && nextMaxCap !== '' && nextMaxCap !== null ? Number(nextMaxCap) : null,
+            nextReason || 'Studio Block',
+            nextActive,
+            existing.id
+        );
+        return res.json({ message: 'Manual block updated successfully.' });
+    } catch (err) {
+        if (err.code === '23P01' || err.code === '23505') {
+            return res.status(409).json({ error: 'This block conflicts with an existing availability block.' });
+        }
+        return res.status(400).json({ error: err.message });
+    }
+});
+
 // DELETE /api/availability/admin/blocks/:id - Delete manual block
 router.delete('/admin/blocks/:id', authenticateToken, requireRole(['owner', 'manager']), async (req, res) => {
-    await db.prepare('DELETE FROM availability_blocks WHERE id = ?').run(req.params.id);
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id < 1) return res.status(400).json({ error: 'Invalid block ID.' });
+    await db.prepare('DELETE FROM availability_blocks WHERE id = ?').run(id);
     return res.json({ message: 'Manual block removed successfully.' });
 });
 

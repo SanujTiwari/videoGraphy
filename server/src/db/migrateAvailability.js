@@ -54,6 +54,9 @@ async function migrateAvailabilitySchema() {
   await tx.prepare("ALTER TABLE availability_blocks ADD COLUMN IF NOT EXISTS target_team_id INTEGER REFERENCES studio_teams(id) ON DELETE CASCADE").run();
   await tx.prepare("ALTER TABLE availability_blocks ADD COLUMN IF NOT EXISTS target_equipment_id INTEGER REFERENCES equipment(id) ON DELETE CASCADE").run();
   await tx.prepare("ALTER TABLE availability_blocks ADD COLUMN IF NOT EXISTS max_capacity INTEGER").run();
+  await tx.prepare("ALTER TABLE availability_blocks ADD COLUMN IF NOT EXISTS end_date TEXT").run();
+  await tx.prepare("ALTER TABLE availability_blocks ADD COLUMN IF NOT EXISTS is_active INTEGER NOT NULL DEFAULT 1").run();
+  await tx.prepare("ALTER TABLE availability_blocks ADD COLUMN IF NOT EXISTS updated_at TEXT").run();
   await tx.prepare("ALTER TABLE availability_blocks ADD COLUMN IF NOT EXISTS created_at TEXT DEFAULT to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS')").run();
 
   const duplicates = await tx.prepare(`

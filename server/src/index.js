@@ -26,6 +26,8 @@ const mediaRoutes = require("./routes/mediaRoutes");
 const reportRoutes = require("./routes/reportRoutes");
 const studioRoutes = require("./routes/studioRoutes");
 const galleryRoutes = require("./routes/galleryRoutes");
+const albumRoutes = require("./routes/albumRoutes");
+const sliderRoutes = require("./routes/sliderRoutes");
 const path = require("path");
 const app = express();
 const server = http.createServer(app);
@@ -86,6 +88,8 @@ app.use('/api/media', mediaRoutes);
 app.use('/api/reports', reportRoutes);
 app.use('/api/studio', studioRoutes);
 app.use('/api/gallery', galleryRoutes);
+app.use('/api/albums', albumRoutes);
+app.use('/api/slider', sliderRoutes);
 // Uploaded photos
 app.use('/uploads', express.static(path.join(__dirname, '..', 'uploads')));
 // Root Status Health Check

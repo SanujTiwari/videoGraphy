@@ -1,0 +1,140 @@
+import React, { useEffect, useState } from 'react';
+import { apiRequest } from '../api';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
+
+const FALLBACK_SLIDE = {
+  id: 'fallback',
+  image_url: 'https://images.unsplash.com/photo-1537633552985-df8429e8048b?auto=format&fit=crop&w=1000&q=80',
+  title: 'Anmol Master Camera Crew',
+  subtitle: '',
+  crop: { x: 50, y: 50, zoom: 1 },
+};
+
+export const HeroSlider = () => {
+  const [slides, setSlides] = useState([]);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [isPaused, setIsPaused] = useState(false);
+
+  useEffect(() => {
+    let mounted = true;
+    apiRequest('/slider')
+      .then((d) => {
+        if (mounted && Array.isArray(d.slides) && d.slides.length > 0) {
+          setSlides(d.slides);
+          setActiveIndex(0);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  const displaySlides = slides.length > 0 ? slides : [FALLBACK_SLIDE];
+  const safeIndex = activeIndex % displaySlides.length;
+
+  useEffect(() => {
+    if (displaySlides.length <= 1 || isPaused) return;
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (prefersReduced) return;
+
+    const timer = setInterval(() => {
+      setActiveIndex((prev) => (prev + 1) % displaySlides.length);
+    }, 3000);
+    return () => clearInterval(timer);
+  }, [displaySlides.length, isPaused]);
+
+  const goPrev = () => {
+    setIsPaused(true);
+    setActiveIndex((prev) => (prev - 1 + displaySlides.length) % displaySlides.length);
+  };
+
+  const goNext = () => {
+    setIsPaused(true);
+    setActiveIndex((prev) => (prev + 1) % displaySlides.length);
+  };
+
+  return (
+    <div
+      className="relative rounded-2xl overflow-hidden border border-gold-400/40 shadow-gold-glow aspect-[4/3] w-full bg-charcoal-950 select-none group"
+      onMouseEnter={() => setIsPaused(true)}
+      onMouseLeave={() => setIsPaused(false)}
+      onTouchStart={() => setIsPaused(true)}
+    >
+      {displaySlides.map((slide, idx) => {
+        const isActive = idx === safeIndex;
+        const crop = slide.crop || { x: 50, y: 50, zoom: 1 };
+        const x = Number.isFinite(Number(crop.x)) ? Number(crop.x) : 50;
+        const y = Number.isFinite(Number(crop.y)) ? Number(crop.y) : 50;
+        const zoom = Number.isFinite(Number(crop.zoom)) ? Math.max(1, Number(crop.zoom)) : 1;
+
+        return (
+          <div
+            key={slide.id ?? idx}
+            className={`absolute inset-0 transition-opacity duration-700 ease-in-out ${
+              isActive ? 'opacity-100 z-10' : 'opacity-0 z-0 pointer-events-none'
+            }`}
+          >
+            <img
+              src={slide.image_url}
+              alt={slide.title || 'Anmol Master Camera Crew'}
+              loading={idx === 0 ? 'eager' : 'lazy'}
+              className="w-full h-full object-cover transition-transform duration-700"
+              style={{
+                objectPosition: `${x}% ${y}%`,
+                transform: `scale(${zoom})`,
+                transformOrigin: `${x}% ${y}%`,
+              }}
+            />
+            {(slide.title || slide.subtitle) && slide.id !== 'fallback' && (
+              <div className="absolute inset-x-0 bottom-0 p-4 sm:p-5 bg-gradient-to-t from-black/80 via-black/35 to-transparent text-white">
+                {slide.title && <p className="font-serif font-bold text-sm sm:text-base text-gold-200">{slide.title}</p>}
+                {slide.subtitle && <p className="text-[11px] text-white/80 line-clamp-1">{slide.subtitle}</p>}
+              </div>
+            )}
+          </div>
+        );
+      })}
+
+      {displaySlides.length > 1 && (
+        <>
+          <button
+            type="button"
+            onClick={goPrev}
+            aria-label="Previous slide"
+            className="absolute left-3 top-1/2 -translate-y-1/2 z-20 p-2 rounded-full bg-black/45 text-white hover:bg-black/70 opacity-85 sm:opacity-0 sm:group-hover:opacity-100 transition"
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={goNext}
+            aria-label="Next slide"
+            className="absolute right-3 top-1/2 -translate-y-1/2 z-20 p-2 rounded-full bg-black/45 text-white hover:bg-black/70 opacity-85 sm:opacity-0 sm:group-hover:opacity-100 transition"
+          >
+            <ChevronRight className="w-4 h-4" />
+          </button>
+          <div className="absolute bottom-3 right-3 z-20 flex items-center gap-1.5 bg-black/40 px-2.5 py-1 rounded-full backdrop-blur-xs">
+            {displaySlides.map((_, idx) => (
+              <button
+                key={idx}
+                type="button"
+                onClick={() => {
+                  setIsPaused(true);
+                  setActiveIndex(idx);
+                }}
+                aria-label={`Slide ${idx + 1}`}
+                className={`h-1.5 rounded-full transition-all ${
+                  idx === safeIndex ? 'w-5 bg-gold-400' : 'w-1.5 bg-white/60 hover:bg-white'
+                }`}
+              />
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+};

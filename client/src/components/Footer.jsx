@@ -98,6 +98,7 @@ export const Footer = () => {
                 <li><Link to="/services" className="hover:text-gold-400 transition-colors">Wedding Services</Link></li>
                 <li><Link to="/packages" className="hover:text-gold-400 transition-colors">Our Packages</Link></li>
                 <li><Link to="/portfolio" className="hover:text-gold-400 transition-colors">Portfolio & Films</Link></li>
+                <li><Link to="/albums" className="hover:text-gold-400 transition-colors">Wedding Albums</Link></li>
                 <li><Link to="/track" className="hover:text-gold-400 transition-colors">Track Booking Status</Link></li>
               </ul>
             </div>

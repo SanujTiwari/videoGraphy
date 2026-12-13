@@ -2,46 +2,124 @@ const { Router } = require("express");
 const { db } = require("../db/database");
 const { requireRole, authenticateToken } = require("../middleware/auth");
 const router = Router();
+
+// Simple per-IP rate limiter for public review submissions (5 requests per 15 minutes)
+const reviewRateStore = new Map();
+const REVIEW_WINDOW_MS = 15 * 60 * 1000;
+const REVIEW_MAX_REQUESTS = 5;
+
+function sanitizeText(value, maxLen = 1000) {
+    if (typeof value !== 'string') return '';
+    return value.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim().slice(0, maxLen);
+}
+
+function checkReviewRateLimit(ip) {
+    const now = Date.now();
+    const key = ip || 'unknown';
+    const entries = (reviewRateStore.get(key) || []).filter((ts) => now - ts < REVIEW_WINDOW_MS);
+    if (entries.length >= REVIEW_MAX_REQUESTS) {
+        reviewRateStore.set(key, entries);
+        return false;
+    }
+    entries.push(now);
+    reviewRateStore.set(key, entries);
+    return true;
+}
+
 // GET /api/reviews - Approved and featured reviews for home page & testimonials
 router.get('/', async (_req, res) => {
-    const reviews = await db.prepare('SELECT * FROM reviews WHERE status = "approved" ORDER BY is_featured DESC, id DESC').all();
+    const reviews = await db.prepare(
+        "SELECT id, customer_name, event_type, rating, title, comment, image_url, is_featured, reply, created_at FROM reviews WHERE status = 'approved' ORDER BY is_featured DESC, id DESC"
+    ).all();
     return res.json({ reviews });
 });
-// POST /api/reviews - Submit review (Verified Customer)
+
+// POST /api/reviews - Submit review (Public, moderated before publishing)
 router.post('/', async (req, res) => {
-    const { booking_ref, customer_name, event_type, rating, title, comment, image_url } = req.body;
-    if (!customer_name || !rating || !title || !comment) {
-        return res.status(400).json({ error: 'customer_name, rating, title, and comment are required' });
+    if (!checkReviewRateLimit(req.ip)) {
+        return res.status(429).json({ error: 'Too many review submissions. Please wait a few minutes and try again.' });
     }
+
+    const { booking_ref, customer_name, event_type, rating, title, comment, image_url, website } = req.body || {};
+    // Honeypot check against automated spam bots
+    if (website && String(website).trim() !== '') {
+        return res.status(400).json({ error: 'Invalid submission.' });
+    }
+
+    const cleanName = sanitizeText(customer_name, 80);
+    const cleanComment = sanitizeText(comment, 1500);
+    const cleanTitle = sanitizeText(title, 120) || 'Client Experience';
+    const cleanEvent = sanitizeText(event_type, 80) || 'Wedding Event';
+    const numericRating = Number(rating);
+
+    if (cleanName.length < 2) {
+        return res.status(400).json({ error: 'Please enter your name (at least 2 characters).' });
+    }
+    if (!Number.isInteger(numericRating) || numericRating < 1 || numericRating > 5) {
+        return res.status(400).json({ error: 'Rating must be a whole number between 1 and 5.' });
+    }
+    if (cleanComment.length < 10) {
+        return res.status(400).json({ error: 'Please write at least 10 characters of feedback.' });
+    }
+
     let bookingId = null;
-    if (booking_ref) {
-        const booking = await db.prepare('SELECT id FROM bookings WHERE booking_ref = ?').get(booking_ref);
-        if (booking)
-            bookingId = booking.id;
+    if (booking_ref && typeof booking_ref === 'string') {
+        const booking = await db.prepare('SELECT id FROM bookings WHERE booking_ref = ?').get(booking_ref.trim());
+        if (booking) bookingId = booking.id;
     }
+
     const stmt = db.prepare(`
-    INSERT INTO reviews (booking_id, customer_name, event_type, rating, title, comment, image_url, status, is_featured)
-    VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', 0)
-  `);
-    await stmt.run(bookingId, customer_name, event_type || 'Wedding Event', rating, title, comment, image_url || null);
-    return res.status(201).json({ message: 'Thank you for your feedback! Your review will be published after verification.' });
+        INSERT INTO reviews (booking_id, customer_name, event_type, rating, title, comment, image_url, status, is_featured)
+        VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', 0)
+    `);
+    const result = await stmt.run(bookingId, cleanName, cleanEvent, numericRating, cleanTitle, cleanComment, image_url || null);
+    return res.status(201).json({
+        id: Number(result.lastInsertRowid),
+        message: 'Thank you for your feedback! Your review will be visible once approved by the studio.'
+    });
 });
-// GET /api/admin/reviews - All reviews for admin review
+
+// GET /api/reviews/admin - All reviews for admin moderation
 router.get('/admin', authenticateToken, requireRole(['owner', 'manager']), async (_req, res) => {
     const reviews = await db.prepare('SELECT * FROM reviews ORDER BY id DESC').all();
     return res.json({ reviews });
 });
-// PATCH /api/admin/reviews/:id - Approve, reject, feature, or reply
+
+// PATCH /api/reviews/admin/:id - Approve, hide, feature, or reply
 router.patch('/admin/:id', authenticateToken, requireRole(['owner', 'manager']), async (req, res) => {
-    const { status, is_featured, reply } = req.body;
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id < 1) return res.status(400).json({ error: 'Invalid review ID.' });
+    const { status, is_featured, reply } = req.body || {};
+    if (status !== undefined && !['pending', 'approved', 'hidden', 'rejected'].includes(status)) {
+        return res.status(400).json({ error: 'Invalid review status.' });
+    }
+    const existing = await db.prepare('SELECT id FROM reviews WHERE id = ?').get(id);
+    if (!existing) return res.status(404).json({ error: 'Review not found.' });
+
+    const cleanReply = reply !== undefined ? (reply === null ? null : sanitizeText(String(reply), 1000)) : undefined;
     await db.prepare(`
-    UPDATE reviews
-    SET status = COALESCE(?, status),
-        is_featured = COALESCE(?, is_featured),
-        reply = COALESCE(?, reply)
-    WHERE id = ?
-  `).run(status, is_featured !== undefined ? (is_featured ? 1 : 0) : null, reply, req.params.id);
-    return res.json({ message: 'Review updated successfully' });
+        UPDATE reviews
+        SET status = COALESCE(?, status),
+            is_featured = COALESCE(?, is_featured),
+            reply = COALESCE(?, reply)
+        WHERE id = ?
+    `).run(
+        status ?? null,
+        is_featured !== undefined ? (is_featured ? 1 : 0) : null,
+        cleanReply !== undefined ? cleanReply : null,
+        req.params.id
+    );
+    return res.json({ message: 'Review updated successfully.' });
+});
+
+// DELETE /api/reviews/admin/:id - Delete review
+router.delete('/admin/:id', authenticateToken, requireRole(['owner', 'manager']), async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id < 1) return res.status(400).json({ error: 'Invalid review ID.' });
+    const existing = await db.prepare('SELECT id FROM reviews WHERE id = ?').get(id);
+    if (!existing) return res.status(404).json({ error: 'Review not found.' });
+    await db.prepare('DELETE FROM reviews WHERE id = ?').run(id);
+    return res.json({ message: 'Review deleted successfully.' });
 });
 
 module.exports = router;

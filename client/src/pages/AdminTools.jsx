@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { apiRequest, SERVER_URL } from '../api';
 import { useAuth } from '../context/AuthContext';
-import { Cloud, Upload, Trash2, Video, Image, Check, AlertCircle, Play, Key } from 'lucide-react';
+import { Cloud, Upload, Trash2, Video, Image, RefreshCw } from 'lucide-react';
+import { uploadToCloudinarySigned, MAX_VIDEO_BYTES, MAX_IMAGE_BYTES } from '../utils/cloudinaryUpload';
 
 // Admin tools used by AdminDashboard: chart, rates, photos, availability, settings.
 const money = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
@@ -108,6 +109,8 @@ export const Photos = () => {
     const [storageStatus, setStorageStatus] = useState(null);
     const [selectedCategory, setSelectedCategory] = useState('All');
     const [busy, setBusy] = useState(false);
+    const [uploadProgress, setUploadProgress] = useState(0);
+    const [replacingId, setReplacingId] = useState(null);
 
     const load = () => {
         apiRequest('/gallery').then((d) => setPhotos(d.photos || [])).catch(() => {});
@@ -123,31 +126,84 @@ export const Photos = () => {
             setPreviewUrl(null);
             return;
         }
-        if (selected.size > 10 * 1024 * 1024) {
-            setMessage('Media must be no larger than 10 MB.');
+        const isVideo = selected.type.startsWith('video/');
+        const allowedImage = ['image/jpeg', 'image/png', 'image/webp'].includes(selected.type);
+        const allowedVideo = ['video/mp4', 'video/webm', 'video/quicktime'].includes(selected.type);
+        if (!allowedImage && !allowedVideo) {
+            setMessage('Unsupported file type. Choose JPG, PNG, WebP, MP4, WebM, or MOV.');
+            e.target.value = '';
+            setFile(null);
+            setPreviewUrl(null);
+            return;
+        }
+        const limit = isVideo ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES;
+        if (selected.size > limit) {
+            setMessage(isVideo ? 'Video must be no larger than 100 MB.' : 'Photo must be no larger than 15 MB.');
             e.target.value = '';
             setFile(null);
             setPreviewUrl(null);
             return;
         }
         setMessage('');
-
-        // Auto detect media type
-        if (selected.type.startsWith('video/')) {
-            setMediaType('video');
-        } else {
-            setMediaType('image');
-        }
-
+        setMediaType(isVideo ? 'video' : 'image');
         setFile(selected);
         setPreviewUrl(URL.createObjectURL(selected));
     };
 
-    const upload = (e) => {
+    const upload = async (e) => {
         e.preventDefault();
         if (!file) return setMessage('Please select a photo or video to upload.');
         setBusy(true);
+        setUploadProgress(0);
         setMessage('');
+
+        // Prefer signed direct upload to Cloudinary when configured (bypasses server/Vercel body limits for 100 MB videos)
+        if (storageStatus?.isConfigured) {
+            let uploaded = null;
+            try {
+                uploaded = await uploadToCloudinarySigned({
+                    file,
+                    category,
+                    mediaType,
+                    folderPrefix: 'anmol_videography',
+                    onProgress: setUploadProgress,
+                });
+                const res = await apiRequest('/gallery/admin', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        title,
+                        category,
+                        media_type: uploaded.media_type,
+                        image_url: uploaded.image_url,
+                        public_id: uploaded.public_id,
+                        bytes: uploaded.bytes,
+                    })
+                });
+                setTitle('');
+                setFile(null);
+                setPreviewUrl(null);
+                setUploadProgress(0);
+                e.target.reset();
+                setMessage(res.message || 'Media uploaded successfully.');
+                load();
+            } catch (err) {
+                if (uploaded?.public_id) {
+                    apiRequest('/gallery/admin/cleanup', {
+                        method: 'POST',
+                        body: JSON.stringify({ public_id: uploaded.public_id, media_type: uploaded.media_type }),
+                    }).catch(() => {});
+                }
+                setMessage(err.message || 'Upload failed.');
+            } finally {
+                setBusy(false);
+            }
+            return;
+        }
+
+        if (mediaType === 'video') {
+            setBusy(false);
+            return setMessage('Video upload requires Cloudinary. Please configure Cloudinary in Settings.');
+        }
 
         const reader = new FileReader();
         reader.onload = async () => {
@@ -174,6 +230,55 @@ export const Photos = () => {
             }
         };
         reader.readAsDataURL(file);
+    };
+
+    const handleReplaceMedia = async (item, newFile) => {
+        if (!newFile) return;
+        const isVideo = newFile.type.startsWith('video/');
+        const limit = isVideo ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES;
+        if (newFile.size > limit) {
+            setMessage(isVideo ? 'Replacement video must be no larger than 100 MB.' : 'Replacement photo must be no larger than 15 MB.');
+            return;
+        }
+        if (!storageStatus?.isConfigured) {
+            setMessage('Media replacement requires Cloudinary Storage to be configured in Settings.');
+            return;
+        }
+        setReplacingId(item.id);
+        setUploadProgress(0);
+        setMessage('');
+        let uploaded = null;
+        try {
+            uploaded = await uploadToCloudinarySigned({
+                file: newFile,
+                category: item.category || 'Wedding',
+                mediaType: isVideo ? 'video' : 'image',
+                folderPrefix: 'anmol_videography',
+                onProgress: setUploadProgress,
+            });
+            await apiRequest(`/gallery/admin/${item.id}`, {
+                method: 'PATCH',
+                body: JSON.stringify({
+                    image_url: uploaded.image_url,
+                    public_id: uploaded.public_id,
+                    media_type: uploaded.media_type,
+                    bytes: uploaded.bytes,
+                }),
+            });
+            setMessage(`Replaced "${item.title}" successfully.`);
+            load();
+        } catch (err) {
+            if (uploaded?.public_id) {
+                apiRequest('/gallery/admin/cleanup', {
+                    method: 'POST',
+                    body: JSON.stringify({ public_id: uploaded.public_id, media_type: uploaded.media_type }),
+                }).catch(() => {});
+            }
+            setMessage(err.message || 'Failed to replace media.');
+        } finally {
+            setReplacingId(null);
+            setUploadProgress(0);
+        }
     };
 
     const remove = async (id, itemTitle) => {
@@ -279,7 +384,7 @@ export const Photos = () => {
                     </div>
                     <div className="sm:col-span-2">
                         <label className="text-xs font-semibold text-charcoal-700 block mb-1">
-                            Select File {mediaType === 'video' ? '(MP4, WebM, MOV)' : '(JPG, PNG, WEBP)'}
+                            Select File {mediaType === 'video' ? '(MP4, WebM, MOV · Max 100 MB)' : '(JPG, PNG, WebP · Max 15 MB)'}
                         </label>
                         <input
                             required
@@ -293,17 +398,25 @@ export const Photos = () => {
 
                 {/* File Preview */}
                 {previewUrl && (
-                    <div className="p-3 bg-gold-50/40 border border-gold-200/60 rounded-xl flex items-center gap-4">
-                        <div className="w-20 h-20 rounded-lg overflow-hidden bg-black shrink-0 flex items-center justify-center">
+                    <div className="p-3 bg-gold-50/40 border border-gold-200/60 rounded-xl flex flex-col sm:flex-row sm:items-center gap-4">
+                        <div className="w-full sm:w-44 h-28 rounded-lg overflow-hidden bg-black shrink-0 flex items-center justify-center">
                             {mediaType === 'video' ? (
-                                <video src={previewUrl} className="w-full h-full object-cover" muted autoPlay loop />
+                                <video src={previewUrl} className="w-full h-full object-contain" controls playsInline />
                             ) : (
                                 <img src={previewUrl} alt="Preview" className="w-full h-full object-cover" />
                             )}
                         </div>
-                        <div className="min-w-0 text-xs">
+                        <div className="min-w-0 text-xs space-y-1 flex-1">
                             <p className="font-semibold text-charcoal-900 truncate">{file?.name}</p>
-                            <p className="text-charcoal-500">{(file?.size / (1024 * 1024)).toFixed(2)} MB · {mediaType.toUpperCase()}</p>
+                            <p className="text-charcoal-500">{(file?.size / (1024 * 1024)).toFixed(2)} MB · {mediaType.toUpperCase()} (Ready to publish)</p>
+                            {busy && uploadProgress > 0 && (
+                                <div className="pt-1 space-y-1">
+                                    <div className="w-full h-2 rounded-full bg-gold-100 overflow-hidden">
+                                        <div className="h-full gold-gradient-bg transition-all duration-200" style={{ width: `${uploadProgress}%` }} />
+                                    </div>
+                                    <p className="text-[11px] font-semibold text-gold-700">Uploading directly to Cloudinary: {uploadProgress}%</p>
+                                </div>
+                            )}
                         </div>
                     </div>
                 )}
@@ -368,14 +481,33 @@ export const Photos = () => {
                                     <p className="text-xs font-bold text-charcoal-900 truncate">{p.title}</p>
                                     <p className="text-[10px] text-charcoal-400">{isVideo ? 'Video Clip' : 'High-Res Photo'}</p>
                                 </div>
-                                <button
-                                    type="button"
-                                    onClick={() => remove(p.id, p.title)}
-                                    title="Delete from gallery and Cloudinary"
-                                    className="p-1.5 rounded-lg text-red-500 hover:bg-red-50 hover:text-red-700 transition shrink-0"
-                                >
-                                    <Trash2 className="w-4 h-4" />
-                                </button>
+                                <div className="flex items-center gap-1 shrink-0">
+                                    <label
+                                        title="Replace media file"
+                                        className="p-1.5 rounded-lg text-charcoal-600 hover:bg-gold-50 hover:text-gold-700 transition cursor-pointer"
+                                    >
+                                        <RefreshCw className={`w-4 h-4 ${replacingId === p.id ? 'animate-spin text-gold-600' : ''}`} />
+                                        <input
+                                            type="file"
+                                            className="hidden"
+                                            accept={isVideo ? 'video/mp4,video/webm,video/quicktime' : 'image/jpeg,image/png,image/webp'}
+                                            disabled={replacingId === p.id}
+                                            onChange={(e) => {
+                                                const nextFile = e.target.files?.[0];
+                                                e.target.value = '';
+                                                if (nextFile) handleReplaceMedia(p, nextFile);
+                                            }}
+                                        />
+                                    </label>
+                                    <button
+                                        type="button"
+                                        onClick={() => remove(p.id, p.title)}
+                                        title="Delete from gallery and Cloudinary"
+                                        className="p-1.5 rounded-lg text-red-500 hover:bg-red-50 hover:text-red-700 transition"
+                                    >
+                                        <Trash2 className="w-4 h-4" />
+                                    </button>
+                                </div>
                             </div>
                         </div>
                     );

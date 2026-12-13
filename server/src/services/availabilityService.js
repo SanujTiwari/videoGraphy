@@ -125,6 +125,31 @@ async function getBookingResourceRequirements(packageId, addOns = [], connection
   return reqs;
 }
 
+function datesBetween(startDate, endDate) {
+  const result = [];
+  const startMs = Date.parse(`${startDate}T00:00:00Z`);
+  const endMs = Date.parse(`${endDate}T00:00:00Z`);
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs < startMs) return result;
+  for (let ms = startMs; ms <= endMs && result.length < 366; ms += 86400000) {
+    result.push(new Date(ms).toISOString().slice(0, 10));
+  }
+  return result;
+}
+
+function blockOverlapsWindow(block, date, startTime, endTime, firstDate, lastDate) {
+  const rangeStart = block.date;
+  const rangeEnd = block.end_date || block.date;
+  if (rangeStart > lastDate || rangeEnd < firstDate) return false;
+  const checkStart = rangeStart > firstDate ? rangeStart : firstDate;
+  const checkEnd = rangeEnd < lastDate ? rangeEnd : lastDate;
+  for (const d of datesBetween(checkStart, checkEnd)) {
+    if (overlapOnDates(date, startTime, endTime, d, block.start_time || '00:00', block.end_time || '00:00')) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Checks resource and capacity availability for a given date, time window, and requirements.
  */
@@ -147,30 +172,38 @@ async function checkAvailability({
   const firstDate = new Date(day - daysToCheck * 86400000).toISOString().slice(0, 10);
   const lastDate = new Date(day + daysToCheck * 86400000).toISOString().slice(0, 10);
 
-  // 1. Check Full Day Blocks
+  // 1. Check Full Day & Date-Range Blocks (active only)
   const fullDayBlocks = await connection.prepare(`
     SELECT * FROM availability_blocks 
-    WHERE date BETWEEN ? AND ? AND (block_type = 'date' OR block_type IS NULL)
-  `).all(firstDate, lastDate);
+    WHERE date <= ? AND COALESCE(end_date, date) >= ?
+      AND (block_type = 'date' OR block_type IS NULL)
+      AND COALESCE(is_active, 1) = 1
+  `).all(lastDate, firstDate);
   const fullDayBlock = fullDayBlocks.find(block =>
-    overlapOnDates(date, startTime, endTime, block.date, '00:00', '00:00'));
+    (date >= block.date && date <= (block.end_date || block.date)) ||
+    blockOverlapsWindow({ ...block, start_time: '00:00', end_time: '00:00' }, date, startTime, endTime, firstDate, lastDate));
 
   if (fullDayBlock) {
+    const rangeLabel = fullDayBlock.end_date && fullDayBlock.end_date !== fullDayBlock.date
+      ? `${fullDayBlock.date} to ${fullDayBlock.end_date}`
+      : fullDayBlock.date;
     return {
       available: false,
-      reason: fullDayBlock.reason || `Studio is closed or fully blocked on ${date}.`,
+      reason: fullDayBlock.reason || `Studio is closed or blocked (${rangeLabel}).`,
       block_type: 'date',
     };
   }
 
-  // 2. Check Specific Time Range Blocks
+  // 2. Check Specific Time Range Blocks (active only)
   const timeBlocks = await connection.prepare(`
     SELECT * FROM availability_blocks 
-    WHERE date BETWEEN ? AND ? AND block_type = 'time_slot'
-  `).all(firstDate, lastDate);
+    WHERE date <= ? AND COALESCE(end_date, date) >= ?
+      AND block_type = 'time_slot'
+      AND COALESCE(is_active, 1) = 1
+  `).all(lastDate, firstDate);
 
   for (const tb of timeBlocks) {
-    if (overlapOnDates(date, startTime, endTime, tb.date, tb.start_time || '00:00', tb.end_time || '00:00')) {
+    if (blockOverlapsWindow(tb, date, startTime, endTime, firstDate, lastDate)) {
       return {
         available: false,
         reason: tb.reason || `Time slot ${tb.start_time} - ${tb.end_time} is blocked on ${date}.`,
@@ -189,7 +222,12 @@ async function checkAvailability({
   const sameDateBookings = approvedBookingsOnDate.filter(b => b.event_date === date);
 
   // Manual custom capacity limit for that date if set
-  const capBlock = await connection.prepare("SELECT max_capacity FROM availability_blocks WHERE date = ? AND block_type = 'capacity'").get(date);
+  const capBlock = await connection.prepare(`
+    SELECT max_capacity FROM availability_blocks
+    WHERE date <= ? AND COALESCE(end_date, date) >= ?
+      AND block_type = 'capacity' AND COALESCE(is_active, 1) = 1
+    ORDER BY id DESC LIMIT 1
+  `).get(date, date);
   const effectiveMaxCap = capBlock?.max_capacity !== undefined && capBlock?.max_capacity !== null ? capBlock.max_capacity : maxCapacity;
 
   if (sameDateBookings.length >= effectiveMaxCap) {
@@ -235,23 +273,27 @@ async function checkAvailability({
     }
   }
 
-  // Also include manual team and equipment blocks on this date/time
+  // Also include manual team and equipment blocks on this date/time (active only)
   const manualTeamBlocks = await connection.prepare(`
-    SELECT date, target_team_id, start_time, end_time, reason FROM availability_blocks
-    WHERE date BETWEEN ? AND ? AND block_type = 'team' AND target_team_id IS NOT NULL
-  `).all(firstDate, lastDate);
+    SELECT date, end_date, target_team_id, start_time, end_time, reason FROM availability_blocks
+    WHERE date <= ? AND COALESCE(end_date, date) >= ?
+      AND block_type = 'team' AND target_team_id IS NOT NULL
+      AND COALESCE(is_active, 1) = 1
+  `).all(lastDate, firstDate);
   for (const mtb of manualTeamBlocks) {
-    if (overlapOnDates(date, startTime, endTime, mtb.date, mtb.start_time || '00:00', mtb.end_time || '00:00')) {
+    if (blockOverlapsWindow(mtb, date, startTime, endTime, firstDate, lastDate)) {
       occupiedTeamIds.add(mtb.target_team_id);
     }
   }
 
   const manualEqBlocks = await connection.prepare(`
-    SELECT date, target_equipment_id, start_time, end_time, reason FROM availability_blocks
-    WHERE date BETWEEN ? AND ? AND block_type = 'equipment' AND target_equipment_id IS NOT NULL
-  `).all(firstDate, lastDate);
+    SELECT date, end_date, target_equipment_id, start_time, end_time, reason FROM availability_blocks
+    WHERE date <= ? AND COALESCE(end_date, date) >= ?
+      AND block_type = 'equipment' AND target_equipment_id IS NOT NULL
+      AND COALESCE(is_active, 1) = 1
+  `).all(lastDate, firstDate);
   for (const meb of manualEqBlocks) {
-    if (overlapOnDates(date, startTime, endTime, meb.date, meb.start_time || '00:00', meb.end_time || '00:00')) {
+    if (blockOverlapsWindow(meb, date, startTime, endTime, firstDate, lastDate)) {
       occupiedEquipIds.add(meb.target_equipment_id);
     }
   }

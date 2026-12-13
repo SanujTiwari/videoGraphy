@@ -45,7 +45,7 @@ export const Portfolio = () => {
             return (
               <button key={item.id} onClick={() => setActive(item)} className="group relative h-72 rounded-3xl overflow-hidden shadow-md text-left">
                 {isVideo ? (
-                  <video src={item.url} muted playsInline className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700" />
+                  <video src={item.url} muted playsInline preload="metadata" className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700" />
                 ) : (
                   <img src={item.url} alt={item.title} loading="lazy" className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-700"/>
                 )}

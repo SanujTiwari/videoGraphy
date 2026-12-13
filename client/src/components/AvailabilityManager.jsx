@@ -41,7 +41,9 @@ export const AvailabilityManager = () => {
   // Forms
   const [newTeam, setNewTeam] = useState({ name: '', team_type: 'photography', leader_name: '', leader_mobile: '', member_count: 2, notes: '' });
   const [newEquip, setNewEquip] = useState({ asset_id: '', name: '', category: 'camera', quantity: 1, condition: 'excellent', availability: 'available', notes: '', assigned_team_id: '' });
-  const [newBlock, setNewBlock] = useState({ date: new Date().toISOString().split('T')[0], block_type: 'date', start_time: '10:00', end_time: '22:00', target_team_id: '', target_equipment_id: '', max_capacity: '', reason: '' });
+  const [newBlock, setNewBlock] = useState({ date: new Date().toISOString().split('T')[0], end_date: new Date().toISOString().split('T')[0], block_type: 'date', start_time: '10:00', end_time: '22:00', target_team_id: '', target_equipment_id: '', max_capacity: '', reason: '', is_active: 1 });
+  const [editingBlockId, setEditingBlockId] = useState(null);
+  const [editBlockForm, setEditBlockForm] = useState(null);
   const [settingsForm, setSettingsForm] = useState({ daily_booking_capacity: 3, buffer_hours: 1.0 });
 
   const loadData = async () => {
@@ -126,9 +128,61 @@ export const AvailabilityManager = () => {
     setError('');
     setSuccess('');
     try {
-      await apiRequest('/availability/admin/blocks', { method: 'POST', body: JSON.stringify(newBlock) });
-      setSuccess('Manual block recorded.');
-      setNewBlock({ date: selectedCalendarDate, block_type: 'date', start_time: '10:00', end_time: '22:00', target_team_id: '', target_equipment_id: '', max_capacity: '', reason: '' });
+      const payload = {
+        ...newBlock,
+        end_date: newBlock.end_date || newBlock.date,
+      };
+      const res = await apiRequest('/availability/admin/blocks', { method: 'POST', body: JSON.stringify(payload) });
+      setSuccess(res.message || 'Manual block recorded.');
+      setNewBlock({ date: selectedCalendarDate, end_date: selectedCalendarDate, block_type: 'date', start_time: '10:00', end_time: '22:00', target_team_id: '', target_equipment_id: '', max_capacity: '', reason: '', is_active: 1 });
+      loadData();
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
+  // Toggle Active / Inactive Block
+  const handleToggleBlockStatus = async (bl) => {
+    setError('');
+    setSuccess('');
+    try {
+      const nextActive = (bl.is_active ?? 1) === 1 ? 0 : 1;
+      await apiRequest(`/availability/admin/blocks/${bl.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ is_active: nextActive }),
+      });
+      setSuccess(nextActive ? 'Block activated.' : 'Block deactivated.');
+      loadData();
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
+  // Start Editing Block
+  const startEditBlock = (bl) => {
+    setEditingBlockId(bl.id);
+    setEditBlockForm({
+      date: bl.date,
+      end_date: bl.end_date || bl.date,
+      reason: bl.reason || '',
+      is_active: bl.is_active ?? 1,
+    });
+  };
+
+  // Save Edited Block
+  const handleSaveEditBlock = async (e) => {
+    e.preventDefault();
+    if (!editingBlockId || !editBlockForm) return;
+    setError('');
+    setSuccess('');
+    try {
+      await apiRequest(`/availability/admin/blocks/${editingBlockId}`, {
+        method: 'PATCH',
+        body: JSON.stringify(editBlockForm),
+      });
+      setEditingBlockId(null);
+      setEditBlockForm(null);
+      setSuccess('Manual block updated.');
       loadData();
     } catch (err) {
       setError(err.message);
@@ -226,8 +280,18 @@ export const AvailabilityManager = () => {
     const approved = bookings.filter((b) => ['confirmed', 'in_progress', 'completed'].includes(b.booking_status));
     const pending = bookings.filter((b) => ['pending', 'under_review'].includes(b.booking_status));
 
-    const isFullDayBlocked = overview.blocks.some((bl) => bl.date === isoDate && (bl.block_type === 'date' || !bl.block_type));
-    const capBlock = overview.blocks.find((bl) => bl.date === isoDate && bl.block_type === 'capacity');
+    const isFullDayBlocked = overview.blocks.some((bl) => {
+      if ((bl.is_active ?? 1) !== 1) return false;
+      const start = bl.date;
+      const end = bl.end_date || bl.date;
+      return isoDate >= start && isoDate <= end && (bl.block_type === 'date' || !bl.block_type);
+    });
+    const capBlock = overview.blocks.find((bl) => {
+      if ((bl.is_active ?? 1) !== 1) return false;
+      const start = bl.date;
+      const end = bl.end_date || bl.date;
+      return isoDate >= start && isoDate <= end && bl.block_type === 'capacity';
+    });
     const maxCap = capBlock?.max_capacity !== undefined && capBlock?.max_capacity !== null ? capBlock.max_capacity : (overview.settings.daily_booking_capacity || 3);
     const remainingCap = Math.max(0, maxCap - approved.length);
 
@@ -897,57 +961,149 @@ export const AvailabilityManager = () => {
               {overview.blocks.length === 0 ? (
                 <p className="text-xs text-charcoal-400 py-3 italic">No manual blocks active.</p>
               ) : (
-                overview.blocks.map((bl) => (
-                  <div key={bl.id} className="p-3 rounded-2xl border border-gold-200 bg-white flex flex-wrap items-center justify-between gap-3 text-xs">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="font-bold text-charcoal-900 flex items-center gap-1.5">
-                          <CalendarIcon className="w-3.5 h-3.5 text-gold-600" />
-                          {bl.date}
-                        </span>
-                        <span className="px-2 py-0.5 rounded-full bg-gold-100 text-gold-800 font-semibold uppercase text-[10px]">
-                          {bl.block_type || 'Full Date'}
-                        </span>
-                        {bl.start_time && bl.end_time && (
-                          <span className="text-charcoal-500">({bl.start_time} - {bl.end_time})</span>
-                        )}
-                        {bl.target_team_name && (
-                          <span className="text-purple-700 font-semibold">Team: {bl.target_team_name}</span>
-                        )}
-                        {bl.target_equipment_name && (
-                          <span className="text-blue-700 font-semibold">Kit: {bl.target_equipment_name}</span>
-                        )}
-                        {bl.max_capacity !== null && bl.max_capacity !== undefined && (
-                          <span className="text-amber-700 font-semibold">Cap Limit: {bl.max_capacity}</span>
-                        )}
+                overview.blocks.map((bl) => {
+                  const isActive = (bl.is_active ?? 1) === 1;
+                  const isRange = bl.end_date && bl.end_date !== bl.date;
+                  const isEditing = editingBlockId === bl.id;
+                  return (
+                  <div key={bl.id} className={`p-3.5 rounded-2xl border space-y-3 text-xs transition ${isActive ? 'border-gold-200 bg-white' : 'border-charcoal-200 bg-charcoal-50/70 opacity-75'}`}>
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-bold text-charcoal-900 flex items-center gap-1.5">
+                            <CalendarIcon className="w-3.5 h-3.5 text-gold-600" />
+                            {bl.date}{isRange ? ` → ${bl.end_date}` : ''}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-full bg-gold-100 text-gold-800 font-semibold uppercase text-[10px]">
+                            {bl.block_type || 'Full Date'}
+                          </span>
+                          <span className={`px-2 py-0.5 rounded-full font-semibold uppercase text-[10px] ${isActive ? 'bg-emerald-100 text-emerald-800' : 'bg-charcoal-200 text-charcoal-700'}`}>
+                            {isActive ? 'Active' : 'Inactive'}
+                          </span>
+                          {bl.start_time && bl.end_time && (
+                            <span className="text-charcoal-500">({bl.start_time} - {bl.end_time})</span>
+                          )}
+                          {bl.target_team_name && (
+                            <span className="text-purple-700 font-semibold">Team: {bl.target_team_name}</span>
+                          )}
+                          {bl.target_equipment_name && (
+                            <span className="text-blue-700 font-semibold">Kit: {bl.target_equipment_name}</span>
+                          )}
+                          {bl.max_capacity !== null && bl.max_capacity !== undefined && (
+                            <span className="text-amber-700 font-semibold">Cap Limit: {bl.max_capacity}</span>
+                          )}
+                        </div>
+                        <p className="text-charcoal-600 text-[11px] mt-1">Reason: {bl.reason || 'Not specified'}</p>
                       </div>
-                      <p className="text-charcoal-600 text-[11px] mt-1">Reason: {bl.reason || 'Not specified'}</p>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleToggleBlockStatus(bl)}
+                          className={`px-3 py-1 rounded-lg border font-semibold text-xs ${isActive ? 'border-amber-200 hover:bg-amber-50 text-amber-700' : 'border-emerald-200 hover:bg-emerald-50 text-emerald-700'}`}
+                        >
+                          {isActive ? 'Deactivate' : 'Activate'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => (isEditing ? setEditingBlockId(null) : startEditBlock(bl))}
+                          className="px-3 py-1 rounded-lg border border-gold-300 hover:bg-gold-50 text-charcoal-800 font-semibold text-xs"
+                        >
+                          {isEditing ? 'Cancel' : 'Edit'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteBlock(bl.id)}
+                          className="px-3 py-1 rounded-lg border border-red-200 hover:bg-red-50 text-red-600 font-semibold text-xs"
+                        >
+                          Remove
+                        </button>
+                      </div>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteBlock(bl.id)}
-                      className="px-3 py-1 rounded-lg border border-red-200 hover:bg-red-50 text-red-600 font-semibold text-xs"
-                    >
-                      Remove Block
-                    </button>
+                    {isEditing && editBlockForm && (
+                      <form onSubmit={handleSaveEditBlock} className="grid sm:grid-cols-4 gap-2.5 pt-2 border-t border-gold-100 items-end">
+                        <div>
+                          <label className={labelClass}>Start Date</label>
+                          <input
+                            type="date"
+                            required
+                            className={inputClass}
+                            value={editBlockForm.date}
+                            onChange={(e) => {
+                              const nextStart = e.target.value;
+                              setEditBlockForm((prev) => ({
+                                ...prev,
+                                date: nextStart,
+                                end_date: prev.end_date < nextStart ? nextStart : prev.end_date,
+                              }));
+                            }}
+                          />
+                        </div>
+                        <div>
+                          <label className={labelClass}>End Date</label>
+                          <input
+                            type="date"
+                            required
+                            min={editBlockForm.date}
+                            className={inputClass}
+                            value={editBlockForm.end_date}
+                            onChange={(e) => setEditBlockForm({ ...editBlockForm, end_date: e.target.value })}
+                          />
+                        </div>
+                        <div>
+                          <label className={labelClass}>Reason</label>
+                          <input
+                            type="text"
+                            className={inputClass}
+                            value={editBlockForm.reason}
+                            onChange={(e) => setEditBlockForm({ ...editBlockForm, reason: e.target.value })}
+                          />
+                        </div>
+                        <button
+                          type="submit"
+                          className="px-4 py-2.5 gold-gradient-bg text-white font-bold text-xs rounded-xl shadow-sm"
+                        >
+                          Save Changes
+                        </button>
+                      </form>
+                    )}
                   </div>
-                ))
+                  );
+                })
               )}
             </div>
 
             {/* Create Manual Block Form */}
             <form onSubmit={handleAddBlock} className="bg-gold-50/40 border border-gold-200/60 rounded-2xl p-5 space-y-4">
-              <h4 className="font-serif font-bold text-sm text-charcoal-900">Add New Manual Block</h4>
+              <h4 className="font-serif font-bold text-sm text-charcoal-900">Add New Date / Range Block</h4>
               <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
                 <div>
-                  <label className={labelClass}>Target Date</label>
+                  <label className={labelClass}>Start Date</label>
                   <input
                     required
                     type="date"
                     className={inputClass}
                     value={newBlock.date}
-                    onChange={(e) => setNewBlock({ ...newBlock, date: e.target.value })}
+                    onChange={(e) => {
+                      const nextStart = e.target.value;
+                      setNewBlock((prev) => ({
+                        ...prev,
+                        date: nextStart,
+                        end_date: !prev.end_date || prev.end_date < nextStart ? nextStart : prev.end_date,
+                      }));
+                    }}
+                  />
+                </div>
+                <div>
+                  <label className={labelClass}>End Date</label>
+                  <input
+                    required
+                    type="date"
+                    min={newBlock.date}
+                    className={inputClass}
+                    value={newBlock.end_date}
+                    onChange={(e) => setNewBlock({ ...newBlock, end_date: e.target.value })}
                   />
                 </div>
                 <div>

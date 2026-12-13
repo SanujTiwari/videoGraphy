@@ -127,10 +127,36 @@ async function deleteMedia(public_id, media_type = 'image', access_type = 'uploa
   }
 }
 
+async function createUploadSignature({ category = 'Wedding', media_type = 'image', folderPrefix = 'anmol_videography' } = {}) {
+  const config = await getCloudinaryConfig();
+  if (!config) {
+    throw new Error('Cloudinary is not configured. Please enter your Cloud Name, API Key and Secret in Settings.');
+  }
+  const resource_type = media_type === 'video' ? 'video' : 'image';
+  const cleanCategory = String(category || 'Wedding').toLowerCase().replace(/[^a-z0-9]/g, '_');
+  const folder = `${folderPrefix}/${cleanCategory || 'general'}`;
+  const timestamp = Math.floor(Date.now() / 1000);
+  const tags = ['wedding', cleanCategory || 'general'].join(',');
+  const paramsToSign = { folder, tags, timestamp };
+  const signature = cloudinary.utils.api_sign_request(paramsToSign, config.api_secret);
+
+  return {
+    cloud_name: config.cloud_name,
+    api_key: config.api_key,
+    timestamp,
+    signature,
+    folder,
+    tags,
+    resource_type,
+    upload_url: `https://api.cloudinary.com/v1_1/${config.cloud_name}/${resource_type}/upload`
+  };
+}
+
 module.exports = {
   isConfigured,
   getCloudinaryConfig,
   uploadMedia,
+  createUploadSignature,
   createPrivateDownloadUrl,
   deleteMedia
 };

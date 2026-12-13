@@ -147,6 +147,10 @@ export const Navbar = () => {
               Portfolio
             </Link>
 
+            <Link to="/albums" className="navbar-link">
+              Albums
+            </Link>
+
             <Link to="/contact" className="navbar-link">
               Contact
             </Link>
@@ -649,6 +653,14 @@ export const Navbar = () => {
               className="mobile-nav-link"
             >
               Portfolio
+            </Link>
+
+            <Link
+              to="/albums"
+              onClick={closeMobileMenu}
+              className="mobile-nav-link"
+            >
+              Albums
             </Link>
 
             <Link

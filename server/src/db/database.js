@@ -413,6 +413,46 @@ CREATE TABLE IF NOT EXISTS audit_logs (
   details TEXT,
   created_at TEXT DEFAULT to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS')
 );
+
+CREATE TABLE IF NOT EXISTS albums (
+  id SERIAL PRIMARY KEY,
+  title TEXT NOT NULL,
+  description TEXT,
+  cover_image_url TEXT,
+  cover_public_id TEXT,
+  external_url TEXT,
+  is_active INTEGER NOT NULL DEFAULT 1,
+  display_order INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT DEFAULT to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS'),
+  updated_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS album_images (
+  id SERIAL PRIMARY KEY,
+  album_id INTEGER NOT NULL REFERENCES albums(id) ON DELETE CASCADE,
+  image_url TEXT NOT NULL,
+  public_id TEXT,
+  caption TEXT,
+  display_order INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT DEFAULT to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS')
+);
+
+CREATE TABLE IF NOT EXISTS hero_slides (
+  id SERIAL PRIMARY KEY,
+  title TEXT,
+  subtitle TEXT,
+  image_url TEXT NOT NULL,
+  public_id TEXT,
+  crop_json TEXT,
+  display_order INTEGER NOT NULL DEFAULT 0,
+  is_active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT DEFAULT to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS'),
+  updated_at TEXT
+);
+
+ALTER TABLE availability_blocks ADD COLUMN IF NOT EXISTS end_date TEXT;
+ALTER TABLE availability_blocks ADD COLUMN IF NOT EXISTS is_active INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE availability_blocks ADD COLUMN IF NOT EXISTS updated_at TEXT;
 `;
 async function connectDB() {
     // connectDB applies the base schema; require explicit staging confirmation.
@@ -454,8 +494,10 @@ async function checkSchemaReady() {
         ('password_reset_tokens', 'token_hash'), ('admin_email_change_requests', 'status'),
         ('packages', 'resource_reqs_json'),
         ('studio_settings', 'daily_booking_capacity'), ('studio_settings', 'cloudinary_api_secret'),
-        ('availability_blocks', 'block_type'), ('studio_teams', 'team_type'),
+        ('availability_blocks', 'block_type'), ('availability_blocks', 'end_date'), ('availability_blocks', 'is_active'),
+        ('studio_teams', 'team_type'),
         ('booking_resource_allocations', 'resource_id'), ('gallery_photos', 'media_type'),
+        ('albums', 'title'), ('album_images', 'image_url'), ('hero_slides', 'image_url'),
         ('bookings', 'event_start_time'), ('booking_items', 'booking_id'), ('booking_submissions', 'request_hash'),
         ('booking_status_history', 'booking_id'), ('payments', 'booking_id'),
         ('notifications', 'payload_json'), ('notification_deliveries', 'status'), ('notification_deliveries', 'purpose')
