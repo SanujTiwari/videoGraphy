@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { apiRequest } from '../api';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 
@@ -7,13 +7,20 @@ const FALLBACK_SLIDE = {
   image_url: 'https://images.unsplash.com/photo-1537633552985-df8429e8048b?auto=format&fit=crop&w=1000&q=80',
   title: 'Anmol Master Camera Crew',
   subtitle: '',
-  crop: { x: 50, y: 50, zoom: 1 },
+  crop: { x: 50, y: 50, zoom: 1, aspect: '16/9' },
+};
+
+const ASPECT_CLASSES = {
+  '16/9': 'aspect-[16/9] w-full',
+  '9/16': 'aspect-[9/16] max-w-[300px] sm:max-w-[340px] mx-auto w-full',
+  '4/3': 'aspect-[4/3] w-full',
 };
 
 export const HeroSlider = () => {
   const [slides, setSlides] = useState([]);
   const [activeIndex, setActiveIndex] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
+  const resumeTimerRef = useRef(null);
 
   useEffect(() => {
     let mounted = true;
@@ -32,6 +39,9 @@ export const HeroSlider = () => {
 
   const displaySlides = slides.length > 0 ? slides : [FALLBACK_SLIDE];
   const safeIndex = activeIndex % displaySlides.length;
+  const activeSlide = displaySlides[safeIndex] || FALLBACK_SLIDE;
+  const activeAspect = activeSlide.crop?.aspect || '16/9';
+  const containerAspectClass = ASPECT_CLASSES[activeAspect] || ASPECT_CLASSES['16/9'];
 
   useEffect(() => {
     if (displaySlides.length <= 1 || isPaused) return;
@@ -47,22 +57,33 @@ export const HeroSlider = () => {
     return () => clearInterval(timer);
   }, [displaySlides.length, isPaused]);
 
-  const goPrev = () => {
+  useEffect(() => {
+    return () => {
+      if (resumeTimerRef.current) clearTimeout(resumeTimerRef.current);
+    };
+  }, []);
+
+  const pauseTemporarily = () => {
     setIsPaused(true);
+    if (resumeTimerRef.current) clearTimeout(resumeTimerRef.current);
+    resumeTimerRef.current = setTimeout(() => setIsPaused(false), 5000);
+  };
+
+  const goPrev = () => {
+    pauseTemporarily();
     setActiveIndex((prev) => (prev - 1 + displaySlides.length) % displaySlides.length);
   };
 
   const goNext = () => {
-    setIsPaused(true);
+    pauseTemporarily();
     setActiveIndex((prev) => (prev + 1) % displaySlides.length);
   };
 
   return (
     <div
-      className="relative rounded-2xl overflow-hidden border border-gold-400/40 shadow-gold-glow aspect-[4/3] w-full bg-charcoal-950 select-none group"
+      className={`relative rounded-2xl overflow-hidden border border-gold-400/40 shadow-gold-glow bg-charcoal-950 select-none group transition-all duration-500 ${containerAspectClass}`}
       onMouseEnter={() => setIsPaused(true)}
       onMouseLeave={() => setIsPaused(false)}
-      onTouchStart={() => setIsPaused(true)}
     >
       {displaySlides.map((slide, idx) => {
         const isActive = idx === safeIndex;
@@ -123,7 +144,7 @@ export const HeroSlider = () => {
                 key={idx}
                 type="button"
                 onClick={() => {
-                  setIsPaused(true);
+                  pauseTemporarily();
                   setActiveIndex(idx);
                 }}
                 aria-label={`Slide ${idx + 1}`}

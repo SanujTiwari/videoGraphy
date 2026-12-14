@@ -25,7 +25,7 @@ export const HeroSliderManager = () => {
     image_url: '',
     public_id: '',
     is_active: 1,
-    crop: { x: 50, y: 50, zoom: 1, aspect: '4/3' },
+    crop: { x: 50, y: 50, zoom: 1, aspect: '16/9' },
   });
 
   const load = async () => {
@@ -56,7 +56,7 @@ export const HeroSliderManager = () => {
       image_url: '',
       public_id: '',
       is_active: 1,
-      crop: { x: 50, y: 50, zoom: 1, aspect: '4/3' },
+      crop: { x: 50, y: 50, zoom: 1, aspect: '16/9' },
     });
   };
 
@@ -281,11 +281,33 @@ export const HeroSliderManager = () => {
               </div>
             </div>
 
-            {/* Crop & Focal Point Controls */}
+            {/* Crop, Aspect Ratio & Focal Point Controls */}
             <div className="p-4 rounded-2xl bg-gold-50/40 border border-gold-200/60 space-y-3">
-              <p className="text-xs font-bold text-charcoal-800 flex items-center gap-1.5">
-                <Crop className="w-3.5 h-3.5 text-gold-600" /> Crop, Zoom &amp; Focal Point (4:3 Container)
-              </p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-bold text-charcoal-800 flex items-center gap-1.5">
+                  <Crop className="w-3.5 h-3.5 text-gold-600" /> Ratio, Crop &amp; Focal Point
+                </p>
+                <div className="flex items-center gap-1.5 text-[11px]">
+                  {[
+                    { value: '16/9', label: '16:9' },
+                    { value: '9/16', label: '9:16' },
+                    { value: '4/3', label: '4:3' },
+                  ].map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => setForm({ ...form, crop: { ...form.crop, aspect: opt.value } })}
+                      className={`px-2.5 py-1 rounded-lg font-bold border transition ${
+                        (form.crop.aspect || '16/9') === opt.value
+                          ? 'gold-gradient-bg text-white border-transparent'
+                          : 'bg-white text-charcoal-700 border-gold-300 hover:bg-gold-50'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
               <div className="grid sm:grid-cols-3 gap-3 text-xs">
                 <div>
                   <label className="font-semibold text-charcoal-700 block mb-1">
@@ -347,8 +369,18 @@ export const HeroSliderManager = () => {
 
           {/* Right: Live Aspect-Ratio Preview */}
           <div className="space-y-2">
-            <span className="text-xs font-semibold text-charcoal-700 block">Live Homepage Preview (4:3)</span>
-            <div className="relative aspect-[4/3] w-full rounded-2xl overflow-hidden border border-gold-400/40 bg-charcoal-900 flex items-center justify-center">
+            <span className="text-xs font-semibold text-charcoal-700 block">
+              Live Homepage Preview ({(form.crop.aspect || '16/9').replace('/', ':')})
+            </span>
+            <div
+              className={`relative rounded-2xl overflow-hidden border border-gold-400/40 bg-charcoal-900 flex items-center justify-center ${
+                form.crop.aspect === '9/16'
+                  ? 'aspect-[9/16] max-w-[240px] mx-auto w-full'
+                  : form.crop.aspect === '4/3'
+                  ? 'aspect-[4/3] w-full'
+                  : 'aspect-[16/9] w-full'
+              }`}
+            >
               {form.image_url ? (
                 <>
                   <img
