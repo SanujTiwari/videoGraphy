@@ -1,15 +1,14 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { apiRequest } from '../api';
 import { subscribeLiveSync } from '../utils/liveSync';
-import { BookOpen, Calendar, ExternalLink, Images, X, ChevronLeft, ChevronRight } from 'lucide-react';
+import { AlbumBookViewer } from './AlbumBookViewer';
+import { BookOpen, Calendar, ExternalLink, Images } from 'lucide-react';
 
 export const AlbumsSection = ({ compactHeading = false }) => {
   const [albums, setAlbums] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [activeAlbum, setActiveAlbum] = useState(null);
-  const [lightboxIndex, setLightboxIndex] = useState(null);
 
   const fetchAlbums = useCallback(async () => {
     try {
@@ -30,20 +29,6 @@ export const AlbumsSection = ({ compactHeading = false }) => {
     return subscribeLiveSync('albums:updated', fetchAlbums);
   }, [fetchAlbums]);
 
-  useEffect(() => {
-    if (lightboxIndex === null || !activeAlbum?.images?.length) return;
-    const onKeyDown = (e) => {
-      if (e.key === 'Escape') setLightboxIndex(null);
-      if (e.key === 'ArrowRight') setLightboxIndex((i) => (i + 1) % activeAlbum.images.length);
-      if (e.key === 'ArrowLeft') setLightboxIndex((i) => (i - 1 + activeAlbum.images.length) % activeAlbum.images.length);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [lightboxIndex, activeAlbum]);
-
-  const currentLightboxImage =
-    activeAlbum && lightboxIndex !== null ? activeAlbum.images?.[lightboxIndex] : null;
-
   return (
     <>
       <section id="albums" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10 scroll-mt-24">
@@ -55,7 +40,7 @@ export const AlbumsSection = ({ compactHeading = false }) => {
             {compactHeading ? 'Featured Wedding Albums' : 'Our Wedding Albums'}
           </h2>
           <p className="text-xs sm:text-sm text-charcoal-600">
-            Curated digital storybooks from real weddings and celebrations—open any album to explore the full gallery.
+            Curated digital storybooks from real weddings and celebrations—open any album and flip through its pages.
           </p>
         </div>
 
@@ -99,10 +84,9 @@ export const AlbumsSection = ({ compactHeading = false }) => {
                 <article
                   key={album.id}
                   onClick={() => {
-                    if (hasImages) {
+                    if (hasImages || !album.external_url) {
                       setActiveAlbum(album);
-                      setLightboxIndex(null);
-                    } else if (album.external_url) {
+                    } else {
                       window.open(album.external_url, '_blank', 'noopener,noreferrer');
                     }
                   }}
@@ -160,13 +144,10 @@ export const AlbumsSection = ({ compactHeading = false }) => {
                       {hasImages && (
                         <button
                           type="button"
-                          onClick={() => {
-                            setActiveAlbum(album);
-                            setLightboxIndex(null);
-                          }}
+                          onClick={() => setActiveAlbum(album)}
                           className="flex-1 gold-gradient-bg text-white text-xs font-semibold py-2 px-4 rounded-full shadow-sm hover:opacity-95 transition flex items-center justify-center gap-1.5"
                         >
-                          <Images className="w-3.5 h-3.5" /> Open Gallery
+                          <BookOpen className="w-3.5 h-3.5" /> Open Album Book
                         </button>
                       )}
                       {album.external_url && (
@@ -192,139 +173,8 @@ export const AlbumsSection = ({ compactHeading = false }) => {
         )}
       </section>
 
-      {/* Album Gallery Viewer Modal */}
-      {activeAlbum && typeof document !== 'undefined' && createPortal(
-        <div
-          className="fixed inset-0 z-50 bg-charcoal-900/90 backdrop-blur-md overflow-y-auto p-4 sm:p-8 flex items-start sm:items-center justify-center"
-          onClick={() => {
-            setActiveAlbum(null);
-            setLightboxIndex(null);
-          }}
-        >
-          <div
-            className="max-w-6xl w-full my-auto bg-white rounded-3xl border border-gold-300/40 shadow-2xl overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="p-5 sm:p-6 border-b border-gold-200/60 flex flex-wrap items-center justify-between gap-4">
-              <div>
-                <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-widest text-gold-600">
-                  <span>{activeAlbum.category || 'Wedding Album'}</span>
-                  {activeAlbum.event_date && <span>· {activeAlbum.event_date}</span>}
-                </div>
-                <h3 className="font-serif text-2xl font-bold text-charcoal-900">{activeAlbum.title}</h3>
-                {activeAlbum.description && (
-                  <p className="text-xs text-charcoal-600 mt-1">{activeAlbum.description}</p>
-                )}
-              </div>
-              <div className="flex items-center gap-2">
-                {activeAlbum.external_url && (
-                  <a
-                    href={activeAlbum.external_url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="px-4 py-2 rounded-full border border-gold-300 text-xs font-semibold text-charcoal-800 hover:bg-gold-50 flex items-center gap-1.5"
-                  >
-                    External Album <ExternalLink className="w-3.5 h-3.5" />
-                  </a>
-                )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveAlbum(null);
-                    setLightboxIndex(null);
-                  }}
-                  className="p-2 rounded-full bg-gold-50 text-charcoal-800 hover:bg-gold-100"
-                  aria-label="Close album"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-            </div>
-
-            <div className="p-5 sm:p-6 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
-              {(activeAlbum.images || []).map((img, idx) => (
-                <button
-                  key={img.id}
-                  type="button"
-                  onClick={() => setLightboxIndex(idx)}
-                  className="group relative aspect-[4/3] rounded-2xl overflow-hidden bg-charcoal-900 border border-gold-200/50 text-left"
-                >
-                  <img
-                    src={img.image_url}
-                    alt={img.caption || `${activeAlbum.title} photo ${idx + 1}`}
-                    loading="lazy"
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                  />
-                  {img.caption && (
-                    <div className="absolute inset-x-0 bottom-0 p-2 bg-gradient-to-t from-black/80 to-transparent text-white text-[11px] truncate">
-                      {img.caption}
-                    </div>
-                  )}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>,
-        document.body
-      )}
-
-      {/* Fullscreen Image Lightbox with Prev / Next */}
-      {currentLightboxImage && typeof document !== 'undefined' && createPortal(
-        <div
-          className="fixed inset-0 z-[60] bg-black/95 flex items-center justify-center p-4"
-          onClick={() => setLightboxIndex(null)}
-        >
-          <button
-            type="button"
-            onClick={() => setLightboxIndex(null)}
-            className="absolute top-5 right-5 p-2.5 rounded-full bg-white/10 text-white hover:bg-white/20"
-            aria-label="Close fullscreen"
-          >
-            <X className="w-6 h-6" />
-          </button>
-
-          {activeAlbum.images.length > 1 && (
-            <>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setLightboxIndex((i) => (i - 1 + activeAlbum.images.length) % activeAlbum.images.length);
-                }}
-                className="absolute left-3 sm:left-6 p-3 rounded-full bg-white/10 text-white hover:bg-white/20"
-                aria-label="Previous image"
-              >
-                <ChevronLeft className="w-6 h-6" />
-              </button>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setLightboxIndex((i) => (i + 1) % activeAlbum.images.length);
-                }}
-                className="absolute right-3 sm:right-6 p-3 rounded-full bg-white/10 text-white hover:bg-white/20"
-                aria-label="Next image"
-              >
-                <ChevronRight className="w-6 h-6" />
-              </button>
-            </>
-          )}
-
-          <div className="max-w-5xl w-full flex flex-col items-center gap-3" onClick={(e) => e.stopPropagation()}>
-            <img
-              src={currentLightboxImage.image_url}
-              alt={currentLightboxImage.caption || activeAlbum.title}
-              className="max-h-[82vh] w-auto max-w-full object-contain rounded-xl"
-            />
-            <div className="text-center text-xs text-white/80">
-              {currentLightboxImage.caption && <p className="font-medium text-white mb-0.5">{currentLightboxImage.caption}</p>}
-              <p>
-                {lightboxIndex + 1} / {activeAlbum.images.length}
-              </p>
-            </div>
-          </div>
-        </div>,
-        document.body
+      {activeAlbum && (
+        <AlbumBookViewer album={activeAlbum} onClose={() => setActiveAlbum(null)} />
       )}
     </>
   );
