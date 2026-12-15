@@ -1,14 +1,7 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { apiRequest } from '../api';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
-
-const FALLBACK_SLIDE = {
-  id: 'fallback',
-  image_url: 'https://images.unsplash.com/photo-1537633552985-df8429e8048b?auto=format&fit=crop&w=1000&q=80',
-  title: 'Anmol Master Camera Crew',
-  subtitle: '',
-  crop: { x: 50, y: 50, zoom: 1, aspect: '16/9' },
-};
+import { subscribeLiveSync } from '../utils/liveSync';
+import { Camera, ChevronLeft, ChevronRight } from 'lucide-react';
 
 const ASPECT_CLASSES = {
   '16/9': 'aspect-[16/9] w-full',
@@ -18,29 +11,38 @@ const ASPECT_CLASSES = {
 
 export const HeroSlider = () => {
   const [slides, setSlides] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [failedIds, setFailedIds] = useState(() => new Set());
   const [activeIndex, setActiveIndex] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
   const resumeTimerRef = useRef(null);
 
-  useEffect(() => {
-    let mounted = true;
-    apiRequest('/slider')
-      .then((d) => {
-        if (mounted && Array.isArray(d.slides) && d.slides.length > 0) {
-          setSlides(d.slides);
-          setActiveIndex(0);
-        }
-      })
-      .catch(() => {});
-    return () => {
-      mounted = false;
-    };
+  const fetchSlides = useCallback(async () => {
+    try {
+      const data = await apiRequest(`/slider?t=${Date.now()}`, {
+        cache: 'no-store',
+        headers: { 'Cache-Control': 'no-cache' },
+      });
+      const nextSlides = Array.isArray(data?.slides) ? data.slides : [];
+      setSlides(nextSlides);
+      setFailedIds(new Set());
+      setActiveIndex((prev) => (nextSlides.length > 0 ? prev % nextSlides.length : 0));
+    } catch {
+      // Keep current slides on transient network error
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
-  const displaySlides = slides.length > 0 ? slides : [FALLBACK_SLIDE];
-  const safeIndex = activeIndex % displaySlides.length;
-  const activeSlide = displaySlides[safeIndex] || FALLBACK_SLIDE;
-  const activeAspect = activeSlide.crop?.aspect || '16/9';
+  useEffect(() => {
+    fetchSlides();
+    return subscribeLiveSync('slider:updated', fetchSlides);
+  }, [fetchSlides]);
+
+  const displaySlides = slides.filter((s) => !failedIds.has(s.id));
+  const safeIndex = displaySlides.length > 0 ? activeIndex % displaySlides.length : 0;
+  const activeSlide = displaySlides[safeIndex] || null;
+  const activeAspect = activeSlide?.crop?.aspect || '16/9';
   const containerAspectClass = ASPECT_CLASSES[activeAspect] || ASPECT_CLASSES['16/9'];
 
   useEffect(() => {
@@ -79,6 +81,26 @@ export const HeroSlider = () => {
     setActiveIndex((prev) => (prev + 1) % displaySlides.length);
   };
 
+  if (loading && displaySlides.length === 0) {
+    return (
+      <div className="relative rounded-2xl overflow-hidden border border-gold-400/40 bg-charcoal-800/70 aspect-[16/9] w-full animate-pulse" />
+    );
+  }
+
+  if (displaySlides.length === 0) {
+    return (
+      <div className="relative rounded-2xl overflow-hidden border border-gold-400/40 bg-charcoal-950 aspect-[16/9] w-full flex flex-col items-center justify-center text-center p-6 gap-3">
+        <div className="w-12 h-12 rounded-full bg-gold-500/15 border border-gold-400/40 flex items-center justify-center text-gold-300">
+          <Camera className="w-6 h-6" />
+        </div>
+        <p className="font-serif text-base font-bold text-gold-200">Studio Showcase</p>
+        <p className="text-xs text-charcoal-300 max-w-xs">
+          No active slider images selected yet. Add slides from Admin Dashboard → Slider.
+        </p>
+      </div>
+    );
+  }
+
   return (
     <div
       className={`relative rounded-2xl overflow-hidden border border-gold-400/40 shadow-gold-glow bg-charcoal-950 select-none group transition-all duration-500 ${containerAspectClass}`}
@@ -94,7 +116,7 @@ export const HeroSlider = () => {
 
         return (
           <div
-            key={slide.id ?? idx}
+            key={`${slide.id}-${slide.image_url}`}
             className={`absolute inset-0 transition-opacity duration-700 ease-in-out ${
               isActive ? 'opacity-100 z-10' : 'opacity-0 z-0 pointer-events-none'
             }`}
@@ -103,6 +125,7 @@ export const HeroSlider = () => {
               src={slide.image_url}
               alt={slide.title || 'Anmol Master Camera Crew'}
               loading={idx === 0 ? 'eager' : 'lazy'}
+              onError={() => setFailedIds((prev) => new Set(prev).add(slide.id))}
               className="w-full h-full object-cover transition-transform duration-700"
               style={{
                 objectPosition: `${x}% ${y}%`,
@@ -110,7 +133,7 @@ export const HeroSlider = () => {
                 transformOrigin: `${x}% ${y}%`,
               }}
             />
-            {(slide.title || slide.subtitle) && slide.id !== 'fallback' && (
+            {(slide.title || slide.subtitle) && (
               <div className="absolute inset-x-0 bottom-0 p-4 sm:p-5 bg-gradient-to-t from-black/80 via-black/35 to-transparent text-white">
                 {slide.title && <p className="font-serif font-bold text-sm sm:text-base text-gold-200">{slide.title}</p>}
                 {slide.subtitle && <p className="text-[11px] text-white/80 line-clamp-1">{slide.subtitle}</p>}

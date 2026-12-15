@@ -11,14 +11,6 @@ export async function uploadToCloudinarySigned({
   onProgress,
 }) {
   if (!file) throw new Error('No file selected.');
-  const maxBytes = mediaType === 'video' ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES;
-  if (file.size > maxBytes) {
-    throw new Error(
-      mediaType === 'video'
-        ? 'Video must be no larger than 100 MB.'
-        : 'Image must be no larger than 15 MB.'
-    );
-  }
 
   const sig = await apiRequest('/gallery/admin/upload-signature', {
     method: 'POST',

@@ -1,7 +1,9 @@
 const { Router } = require("express");
 const { db } = require("../db/database");
 const { requireRole, authenticateToken } = require("../middleware/auth");
+const { emitPublicEvent } = require("../services/notificationService");
 const router = Router();
+const NO_CACHE = 'no-store, no-cache, must-revalidate, proxy-revalidate';
 
 // Simple per-IP rate limiter for public review submissions (5 requests per 15 minutes)
 const reviewRateStore = new Map();
@@ -28,8 +30,9 @@ function checkReviewRateLimit(ip) {
 
 // GET /api/reviews - Approved and featured reviews for home page & testimonials
 router.get('/', async (_req, res) => {
+    res.set('Cache-Control', NO_CACHE);
     const reviews = await db.prepare(
-        "SELECT id, customer_name, event_type, rating, title, comment, image_url, is_featured, reply, created_at FROM reviews WHERE status = 'approved' ORDER BY is_featured DESC, id DESC"
+        "SELECT id, customer_name, event_type, rating, title, comment, image_url, is_featured, reply, created_at FROM reviews WHERE status = 'approved' ORDER BY is_featured DESC, id DESC LIMIT 50"
     ).all();
     return res.json({ reviews });
 });
@@ -79,10 +82,14 @@ router.post('/', async (req, res) => {
     });
 });
 
-// GET /api/reviews/admin - All reviews for admin moderation
-router.get('/admin', authenticateToken, requireRole(['owner', 'manager']), async (_req, res) => {
-    const reviews = await db.prepare('SELECT * FROM reviews ORDER BY id DESC').all();
-    return res.json({ reviews });
+// GET /api/reviews/admin - All reviews for admin moderation (supports optional pagination)
+router.get('/admin', authenticateToken, requireRole(['owner', 'manager']), async (req, res) => {
+    res.set('Cache-Control', NO_CACHE);
+    const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 50));
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const offset = (page - 1) * limit;
+    const reviews = await db.prepare('SELECT * FROM reviews ORDER BY id DESC LIMIT ? OFFSET ?').all(limit, offset);
+    return res.json({ reviews, page, limit });
 });
 
 // PATCH /api/reviews/admin/:id - Approve, hide, feature, or reply
@@ -109,6 +116,7 @@ router.patch('/admin/:id', authenticateToken, requireRole(['owner', 'manager']),
         cleanReply !== undefined ? cleanReply : null,
         req.params.id
     );
+    emitPublicEvent('reviews:updated', { action: 'updated', id, ts: Date.now() });
     return res.json({ message: 'Review updated successfully.' });
 });
 
@@ -119,6 +127,7 @@ router.delete('/admin/:id', authenticateToken, requireRole(['owner', 'manager'])
     const existing = await db.prepare('SELECT id FROM reviews WHERE id = ?').get(id);
     if (!existing) return res.status(404).json({ error: 'Review not found.' });
     await db.prepare('DELETE FROM reviews WHERE id = ?').run(id);
+    emitPublicEvent('reviews:updated', { action: 'deleted', id, ts: Date.now() });
     return res.json({ message: 'Review deleted successfully.' });
 });
 

@@ -2,8 +2,10 @@ const { Router } = require("express");
 const { db } = require("../db/database");
 const { requireRole, authenticateToken } = require("../middleware/auth");
 const { deleteMedia } = require("../services/cloudinaryService");
+const { emitPublicEvent } = require("../services/notificationService");
 
 const router = Router();
+const NO_CACHE = 'no-store, no-cache, must-revalidate, proxy-revalidate';
 
 function parseCrop(raw) {
   if (!raw) return { x: 50, y: 50, zoom: 1, aspect: '4/3' };
@@ -24,6 +26,8 @@ function serializeSlide(row) {
 
 // GET /api/slider - Public active hero slides
 router.get('/', async (_req, res) => {
+  res.set('Cache-Control', NO_CACHE);
+  res.set('Pragma', 'no-cache');
   const rows = await db.prepare(
     'SELECT id, title, subtitle, image_url, crop_json, display_order, is_active FROM hero_slides WHERE is_active = 1 ORDER BY display_order ASC, id ASC'
   ).all();
@@ -32,6 +36,7 @@ router.get('/', async (_req, res) => {
 
 // GET /api/slider/admin/all - All hero slides for admin management
 router.get('/admin/all', authenticateToken, requireRole(['owner', 'manager']), async (_req, res) => {
+  res.set('Cache-Control', NO_CACHE);
   const rows = await db.prepare('SELECT * FROM hero_slides ORDER BY display_order ASC, id ASC').all();
   return res.json({ slides: rows.map(serializeSlide) });
 });
@@ -75,6 +80,7 @@ router.post('/admin', authenticateToken, requireRole(['owner', 'manager']), asyn
     activeFlag
   );
 
+  emitPublicEvent('slider:updated', { action: 'created', id: Number(result.lastInsertRowid), ts: Date.now() });
   return res.status(201).json({ id: Number(result.lastInsertRowid), message: 'Hero slide added successfully.' });
 });
 
@@ -89,6 +95,7 @@ router.patch('/admin/reorder', authenticateToken, requireRole(['owner', 'manager
       await tx.prepare('UPDATE hero_slides SET display_order = ? WHERE id = ?').run(i + 1, Number(ids[i]));
     }
   });
+  emitPublicEvent('slider:updated', { action: 'reordered', ts: Date.now() });
   return res.json({ message: 'Hero slider order updated.' });
 });
 
@@ -127,6 +134,7 @@ router.patch('/admin/:id', authenticateToken, requireRole(['owner', 'manager']),
     existing.id
   );
 
+  emitPublicEvent('slider:updated', { action: 'updated', id: existing.id, ts: Date.now() });
   return res.json({ message: 'Hero slide updated successfully.' });
 });
 
@@ -146,6 +154,7 @@ router.delete('/admin/:id', authenticateToken, requireRole(['owner', 'manager'])
   }
 
   await db.prepare('DELETE FROM hero_slides WHERE id = ?').run(existing.id);
+  emitPublicEvent('slider:updated', { action: 'deleted', id: existing.id, ts: Date.now() });
   return res.json({ message: 'Hero slide removed successfully.' });
 });
 

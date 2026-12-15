@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { apiRequest } from '../api';
 import { uploadToCloudinarySigned } from '../utils/cloudinaryUpload';
-import { BookOpen, Plus, Trash2, Edit2, ArrowUp, ArrowDown, Images, ExternalLink, Eye, EyeOff, Upload } from 'lucide-react';
+import { notifyLiveSync } from '../utils/liveSync';
+import { BookOpen, Plus, Trash2, Edit2, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Images, ExternalLink, Eye, EyeOff, Upload } from 'lucide-react';
 
 const box = 'bg-white border border-gold-300/40 rounded-3xl p-6 shadow-sm space-y-5';
 const inputClass = 'rounded-xl border border-gold-300/60 bg-white px-3.5 py-2 text-sm w-full focus:outline-none focus:ring-2 focus:ring-gold-400';
@@ -19,6 +20,8 @@ export const AlbumManager = () => {
 
   const [form, setForm] = useState({
     title: '',
+    category: 'Wedding',
+    event_date: '',
     description: '',
     external_url: '',
     cover_image_url: '',
@@ -103,6 +106,7 @@ export const AlbumManager = () => {
         setMessage('Album created successfully.');
       }
       resetForm();
+      notifyLiveSync('albums:updated');
       load();
     } catch (err) {
       setError(err.message || 'Failed to save album.');
@@ -115,6 +119,8 @@ export const AlbumManager = () => {
     setEditingId(album.id);
     setForm({
       title: album.title || '',
+      category: album.category || 'Wedding',
+      event_date: album.event_date || '',
       description: album.description || '',
       external_url: album.external_url || '',
       cover_image_url: album.cover_image_url || '',
@@ -130,6 +136,7 @@ export const AlbumManager = () => {
         method: 'PATCH',
         body: JSON.stringify({ is_active: album.is_active ? 0 : 1 }),
       });
+      notifyLiveSync('albums:updated');
       load();
     } catch (err) {
       setError(err.message);
@@ -143,6 +150,7 @@ export const AlbumManager = () => {
       await apiRequest(`/albums/admin/${album.id}`, { method: 'DELETE' });
       if (selectedAlbumId === album.id) setSelectedAlbumId(null);
       setMessage('Album deleted.');
+      notifyLiveSync('albums:updated');
       load();
     } catch (err) {
       setError(err.message);
@@ -161,9 +169,29 @@ export const AlbumManager = () => {
         method: 'PATCH',
         body: JSON.stringify({ ids: reordered.map((a) => a.id) }),
       });
+      notifyLiveSync('albums:updated');
     } catch (err) {
       setError(err.message);
       load();
+    }
+  };
+
+  const moveAlbumImage = async (album, index, direction) => {
+    const imgs = album.images || [];
+    const target = index + direction;
+    if (target < 0 || target >= imgs.length) return;
+    const reordered = [...imgs];
+    const [moved] = reordered.splice(index, 1);
+    reordered.splice(target, 0, moved);
+    try {
+      await apiRequest(`/albums/admin/${album.id}/images/reorder`, {
+        method: 'PATCH',
+        body: JSON.stringify({ ids: reordered.map((img) => img.id) }),
+      });
+      notifyLiveSync('albums:updated');
+      load();
+    } catch (err) {
+      setError(err.message);
     }
   };
 
@@ -194,6 +222,7 @@ export const AlbumManager = () => {
         body: JSON.stringify({ images: uploadedImages }),
       });
       setMessage(`${uploadedImages.length} photo(s) added to album.`);
+      notifyLiveSync('albums:updated');
       load();
     } catch (err) {
       setError(err.message || 'Failed to upload album photos.');
@@ -206,6 +235,7 @@ export const AlbumManager = () => {
   const removeAlbumImage = async (albumId, imageId) => {
     try {
       await apiRequest(`/albums/admin/${albumId}/images/${imageId}`, { method: 'DELETE' });
+      notifyLiveSync('albums:updated');
       load();
     } catch (err) {
       setError(err.message);
@@ -248,6 +278,27 @@ export const AlbumManager = () => {
               placeholder="https://..."
               value={form.external_url}
               onChange={(e) => setForm({ ...form, external_url: e.target.value })}
+            />
+          </div>
+          <div>
+            <label className={labelClass}>Event Category</label>
+            <select
+              className={inputClass}
+              value={form.category}
+              onChange={(e) => setForm({ ...form, category: e.target.value })}
+            >
+              {['Wedding', 'Pre-Wedding', 'Engagement', 'Haldi', 'Mehendi', 'Reception', 'Birthday'].map((c) => (
+                <option key={c} value={c}>{c}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className={labelClass}>Event Date (Optional)</label>
+            <input
+              type="date"
+              className={inputClass}
+              value={form.event_date}
+              onChange={(e) => setForm({ ...form, event_date: e.target.value })}
             />
           </div>
           <div className="sm:col-span-2">
@@ -398,9 +449,29 @@ export const AlbumManager = () => {
             <p className="text-xs text-charcoal-500 py-4 text-center">No photos uploaded to this album yet.</p>
           ) : (
             <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-5 gap-3">
-              {selectedAlbum.images.map((img) => (
+              {selectedAlbum.images.map((img, idx) => (
                 <div key={img.id} className="relative group rounded-xl overflow-hidden border border-gold-200 aspect-[4/3] bg-charcoal-900">
                   <img src={img.image_url} alt={img.caption || 'Album page'} className="w-full h-full object-cover" />
+                  <div className="absolute top-1.5 left-1.5 flex gap-1">
+                    <button
+                      type="button"
+                      disabled={idx === 0}
+                      onClick={() => moveAlbumImage(selectedAlbum, idx, -1)}
+                      className="p-1 rounded-full bg-black/70 text-white disabled:opacity-40"
+                      title="Move Left"
+                    >
+                      <ArrowLeft className="w-3 h-3" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={idx === selectedAlbum.images.length - 1}
+                      onClick={() => moveAlbumImage(selectedAlbum, idx, 1)}
+                      className="p-1 rounded-full bg-black/70 text-white disabled:opacity-40"
+                      title="Move Right"
+                    >
+                      <ArrowRight className="w-3 h-3" />
+                    </button>
+                  </div>
                   <button
                     type="button"
                     onClick={() => removeAlbumImage(selectedAlbum.id, img.id)}

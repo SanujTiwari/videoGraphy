@@ -61,6 +61,19 @@ export const NotificationProvider = ({ children }) => {
         }
         catch (err) { }
     };
+    const deleteNotification = async (id) => {
+        try {
+            await apiRequest(`/admin/notifications/admin/${id}`, { method: 'DELETE' });
+            setNotifications((prev) => {
+                const target = prev.find((n) => n.id === id);
+                if (target && !target.is_read) {
+                    setUnreadCount((c) => Math.max(0, c - 1));
+                }
+                return prev.filter((n) => n.id !== id);
+            });
+        }
+        catch (err) { }
+    };
     const dismissToast = () => setActiveToast(null);
     return (<NotificationContext.Provider value={{
             notifications,
@@ -69,6 +82,7 @@ export const NotificationProvider = ({ children }) => {
             dismissToast,
             markAsRead,
             markAllAsRead,
+            deleteNotification,
             refreshNotifications: fetchNotifications,
         }}>
       {children}

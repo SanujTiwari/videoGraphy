@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { apiRequest, SERVER_URL } from '../api';
 import { uploadToCloudinarySigned } from '../utils/cloudinaryUpload';
+import { notifyLiveSync } from '../utils/liveSync';
 import { Sliders, Upload, Image as ImageIcon, Trash2, Edit2, Eye, EyeOff, GripVertical, ArrowUp, ArrowDown, Crop } from 'lucide-react';
 
 const box = 'bg-white border border-gold-300/40 rounded-3xl p-6 shadow-sm space-y-5';
@@ -110,6 +111,7 @@ export const HeroSliderManager = () => {
         setMessage('Hero slide added.');
       }
       resetForm();
+      notifyLiveSync('slider:updated');
       load();
     } catch (err) {
       setError(err.message || 'Failed to save slide.');
@@ -136,6 +138,7 @@ export const HeroSliderManager = () => {
         method: 'PATCH',
         body: JSON.stringify({ is_active: slide.is_active ? 0 : 1 }),
       });
+      notifyLiveSync('slider:updated');
       load();
     } catch (err) {
       setError(err.message);
@@ -147,6 +150,7 @@ export const HeroSliderManager = () => {
     try {
       await apiRequest(`/slider/admin/${slide.id}`, { method: 'DELETE' });
       if (editingId === slide.id) resetForm();
+      notifyLiveSync('slider:updated');
       load();
     } catch (err) {
       setError(err.message);
@@ -160,6 +164,7 @@ export const HeroSliderManager = () => {
         method: 'PATCH',
         body: JSON.stringify({ ids: reordered.map((s) => s.id) }),
       });
+      notifyLiveSync('slider:updated');
     } catch (err) {
       setError(err.message);
       load();

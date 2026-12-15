@@ -16,7 +16,7 @@ router.get('/', async (req, res) => {
     const bookedEvents = await db.prepare(`
         SELECT event_date, event_start_time, event_end_time
         FROM bookings
-        WHERE booking_status IN (${approvedMarks})
+        WHERE deleted_at IS NULL AND booking_status IN (${approvedMarks})
         ORDER BY event_date ASC, event_start_time ASC
     `).all(...APPROVED_STATUSES);
 
@@ -78,7 +78,7 @@ router.get('/admin/overview', authenticateToken, requireRole(['owner', 'manager'
                  WHERE bra.booking_id = b.id AND bra.status = 'allocated'
                ), '[]'::json) as allocated_resources
         FROM bookings b
-        WHERE b.booking_status != 'cancelled'
+        WHERE b.deleted_at IS NULL AND b.booking_status != 'cancelled'
         ORDER BY b.event_date ASC, b.event_start_time ASC
     `).all();
 
@@ -270,7 +270,7 @@ async function validateBlockChange({ id = 0, date, end_date, type, start_time, e
             const conflictStmt = db.prepare(`
                 SELECT booking_ref, event_date, customer_name
                 FROM bookings
-                WHERE event_date BETWEEN ? AND ?
+                WHERE deleted_at IS NULL AND event_date BETWEEN ? AND ?
                   AND booking_status IN (${approvedMarks})
                 ORDER BY event_date ASC
                 LIMIT 3

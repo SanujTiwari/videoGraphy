@@ -27,7 +27,7 @@ export const MonthlyChart = () => {
       <div className="flex flex-wrap justify-between gap-2 mb-4">
         <h3 className="font-serif font-bold">Bookings per month</h3>
         <p className="text-sm text-charcoal-600">
-          This month: <b>{data.this_month.bookings}</b> bookings · {money(data.this_month.revenue)}
+          This month: <b>{data.this_month.bookings}</b> bookings · Booked: <b>{money(data.this_month.revenue)}</b> · Earned: <b className="text-emerald-700">{money(data.this_month.earned)}</b>
         </p>
       </div>
       <div className="flex items-end gap-2 h-48">
@@ -136,14 +136,6 @@ export const Photos = () => {
             setPreviewUrl(null);
             return;
         }
-        const limit = isVideo ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES;
-        if (selected.size > limit) {
-            setMessage(isVideo ? 'Video must be no larger than 100 MB.' : 'Photo must be no larger than 15 MB.');
-            e.target.value = '';
-            setFile(null);
-            setPreviewUrl(null);
-            return;
-        }
         setMessage('');
         setMediaType(isVideo ? 'video' : 'image');
         setFile(selected);
@@ -235,11 +227,6 @@ export const Photos = () => {
     const handleReplaceMedia = async (item, newFile) => {
         if (!newFile) return;
         const isVideo = newFile.type.startsWith('video/');
-        const limit = isVideo ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES;
-        if (newFile.size > limit) {
-            setMessage(isVideo ? 'Replacement video must be no larger than 100 MB.' : 'Replacement photo must be no larger than 15 MB.');
-            return;
-        }
         if (!storageStatus?.isConfigured) {
             setMessage('Media replacement requires Cloudinary Storage to be configured in Settings.');
             return;
@@ -301,35 +288,6 @@ export const Photos = () => {
 
     return (
         <div className="space-y-6">
-            {/* Storage Status Header */}
-            <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-gold-300/40 rounded-2xl p-4 shadow-xs">
-                <div className="flex items-center gap-3">
-                    <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-                        storageStatus?.isConfigured
-                            ? 'bg-blue-50 text-blue-600 border border-blue-200'
-                            : 'bg-amber-50 text-amber-600 border border-amber-200'
-                    }`}>
-                        <Cloud className="w-5 h-5" />
-                    </div>
-                    <div>
-                        <p className="text-sm font-bold text-charcoal-900 flex items-center gap-2">
-                            Media Storage: {storageStatus?.isConfigured ? (
-                                <span className="text-emerald-700 bg-emerald-50 border border-emerald-200 text-xs px-2 py-0.5 rounded-full font-semibold">
-                                    Cloudinary Active ({storageStatus.cloud_name})
-                                </span>
-                            ) : (
-                                <span className="text-amber-700 bg-amber-50 border border-amber-200 text-xs px-2 py-0.5 rounded-full font-semibold">
-                                    Local Storage (Setup Cloudinary in Settings)
-                                </span>
-                            )}
-                        </p>
-                        <p className="text-xs text-charcoal-500 mt-0.5">
-                            Photos and videos uploaded here appear immediately on the public Portfolio and homepage.
-                        </p>
-                    </div>
-                </div>
-            </div>
-
             {/* Upload Form */}
             <form onSubmit={upload} className={`${box} space-y-4`}>
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gold-200/60 pb-3">
@@ -384,7 +342,7 @@ export const Photos = () => {
                     </div>
                     <div className="sm:col-span-2">
                         <label className="text-xs font-semibold text-charcoal-700 block mb-1">
-                            Select File {mediaType === 'video' ? '(MP4, WebM, MOV · Max 100 MB)' : '(JPG, PNG, WebP · Max 15 MB)'}
+                            Select File {mediaType === 'video' ? '(MP4, WebM, MOV)' : '(JPG, PNG, WebP)'}
                         </label>
                         <input
                             required
@@ -414,7 +372,7 @@ export const Photos = () => {
                                     <div className="w-full h-2 rounded-full bg-gold-100 overflow-hidden">
                                         <div className="h-full gold-gradient-bg transition-all duration-200" style={{ width: `${uploadProgress}%` }} />
                                     </div>
-                                    <p className="text-[11px] font-semibold text-gold-700">Uploading directly to Cloudinary: {uploadProgress}%</p>
+                                    <p className="text-[11px] font-semibold text-gold-700">Uploading: {uploadProgress}%</p>
                                 </div>
                             )}
                         </div>

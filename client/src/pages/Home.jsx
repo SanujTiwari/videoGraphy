@@ -6,6 +6,7 @@ import { ServiceCard } from '../components/ServiceCard';
 import { LightboxModal } from '../components/LightboxModal';
 import { HeroSlider } from '../components/HeroSlider';
 import { FeedbackSection } from '../components/FeedbackSection';
+import { AlbumsSection } from '../components/AlbumsSection';
 import { useBooking } from '../context/BookingContext';
 import { apiRequest, SERVER_URL } from '../api';
 
@@ -135,6 +136,9 @@ export const Home = () => {
         </div>
       </section>
 
+      {/* FEATURED WEDDING ALBUMS (BELOW PORTFOLIO) */}
+      <AlbumsSection compactHeading />
+
       {/* POPULAR PACKAGES SHOWCASE */}
       <section id="packages" className="scroll-animate max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="text-center max-w-2xl mx-auto space-y-3 mb-12">
@@ -194,7 +198,7 @@ export const Home = () => {
       </section>
 
       {/* CUSTOMER FEEDBACK & REVIEWS */}
-      <FeedbackSection initialReviews={reviews} />
+      <FeedbackSection />
 
       {/* FREQUENTLY ASKED QUESTIONS */}
       <section className="scroll-animate max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">

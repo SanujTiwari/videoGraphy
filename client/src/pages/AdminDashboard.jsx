@@ -16,6 +16,10 @@ export const AdminDashboard = () => {
     const [params, setParams] = useSearchParams();
     const tab = TABS.includes(params.get('tab') || '') ? params.get('tab') : 'overview';
     return (<div className="max-w-7xl mx-auto px-4 py-10 space-y-6">
+      <div>
+        <h1 className="font-serif text-xl sm:text-2xl font-bold text-charcoal-900">Studio Admin</h1>
+        <p className="text-xs text-charcoal-500">Manage bookings, albums, hero slider, feedback, and availability.</p>
+      </div>
       <div className="flex flex-wrap gap-2 border-b border-gold-300/40 pb-3">
         {TABS.map((t) => (<button key={t} onClick={() => setParams({ tab: t })} className={`px-5 py-2 rounded-full text-sm font-semibold capitalize ${tab === t ? 'bg-charcoal-900 text-gold-300' : 'text-charcoal-700 hover:bg-gold-50'}`}>
             {t}
@@ -46,9 +50,14 @@ const Overview = () => {
         return <p className="text-sm text-charcoal-500">Loading...</p>;
     const k = data.kpis;
     const cards = [
-        ['Total bookings', k.total_bookings], ['Pending', k.pending_bookings], ['Confirmed', k.confirmed_bookings],
-        ['Completed', k.completed_bookings], ['Booked revenue', money(k.total_booked_revenue)],
-        ['Payments received', money(k.total_received_payments)], ['Outstanding', money(k.outstanding_balance)],
+        ['Total Bookings', k.total_bookings],
+        ['Pending Requests', k.pending_bookings],
+        ['Confirmed', k.confirmed_bookings],
+        ['Completed', k.completed_bookings],
+        ['Earned This Month', money(k.this_month_earned)],
+        ['Total Money Received', money(k.total_received_payments)],
+        ['Total Booked Value', money(k.total_booked_revenue)],
+        ['Pending Balance', money(k.outstanding_balance)],
     ];
     return (<div className="space-y-8">
       <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -77,24 +86,34 @@ const Overview = () => {
 };
 const Bookings = () => {
     const [bookings, setBookings] = useState([]);
+    const [trashCount, setTrashCount] = useState(0);
+    const [viewMode, setViewMode] = useState('active'); // 'active' | 'trash'
     const [search, setSearch] = useState('');
     const [status, setStatus] = useState('all');
     const [error, setError] = useState('');
+    const [notice, setNotice] = useState('');
     const [selectedBooking, setSelectedBooking] = useState(null);
     const [loadingDetails, setLoadingDetails] = useState(false);
 
     const load = () => {
         const q = new URLSearchParams({ status });
-        if (search)
-            q.set('search', search);
-        apiRequest(`/bookings/admin/all?${q}`).then((d) => setBookings(d.bookings || [])).catch((e) => setError(e.message));
+        if (search) q.set('search', search);
+        if (viewMode === 'trash') q.set('deleted', 'only');
+        apiRequest(`/bookings/admin/all?${q}`)
+            .then((d) => {
+                setBookings(d.bookings || []);
+                setTrashCount(Number(d.trash_count || 0));
+            })
+            .catch((e) => setError(e.message));
     };
 
     useEffect(() => {
         load();
-    }, [status]);
+    }, [status, viewMode]);
 
     const updateStatus = async (id, next) => {
+        setError('');
+        setNotice('');
         try {
             const result = await apiRequest(`/bookings/admin/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status: next }) });
             if (result.notification_warning) alert(result.notification_warning);
@@ -104,6 +123,65 @@ const Bookings = () => {
             load();
         }
         catch (e) {
+            setError(e.message);
+        }
+    };
+
+    const markPaid = async (b) => {
+        if (!window.confirm(`Mark full payment (${money(b.total_amount)}) as received for #${b.booking_ref}?`)) return;
+        setError('');
+        setNotice('');
+        try {
+            const res = await apiRequest(`/bookings/admin/${b.id}/payment`, {
+                method: 'PATCH',
+                body: JSON.stringify({ payment_status: 'completed', amount: b.total_amount }),
+            });
+            setNotice(res.message || 'Payment marked as received.');
+            if (selectedBooking && selectedBooking.id === b.id) {
+                setSelectedBooking((prev) => ({ ...prev, payment_status: 'completed' }));
+            }
+            load();
+        } catch (e) {
+            setError(e.message);
+        }
+    };
+
+    const moveToTrash = async (b) => {
+        if (!window.confirm(`Move booking #${b.booking_ref} to Recycle Bin? Its history will be saved and graphs will not be affected.`)) return;
+        setError('');
+        setNotice('');
+        try {
+            const res = await apiRequest(`/bookings/admin/${b.id}`, { method: 'DELETE' });
+            setNotice(res.message || 'Moved to Recycle Bin.');
+            if (selectedBooking?.id === b.id) setSelectedBooking(null);
+            load();
+        } catch (e) {
+            setError(e.message);
+        }
+    };
+
+    const restoreBooking = async (b) => {
+        setError('');
+        setNotice('');
+        try {
+            const res = await apiRequest(`/bookings/admin/${b.id}/restore`, { method: 'POST' });
+            setNotice(res.message || 'Booking restored.');
+            load();
+        } catch (e) {
+            setError(e.message);
+        }
+    };
+
+    const permanentDelete = async (b) => {
+        if (!window.confirm(`Permanently delete booking #${b.booking_ref}? This cannot be undone.`)) return;
+        setError('');
+        setNotice('');
+        try {
+            const res = await apiRequest(`/bookings/admin/${b.id}/permanent`, { method: 'DELETE' });
+            setNotice(res.message || 'Booking permanently deleted.');
+            if (selectedBooking?.id === b.id) setSelectedBooking(null);
+            load();
+        } catch (e) {
             setError(e.message);
         }
     };
@@ -122,8 +200,33 @@ const Bookings = () => {
     };
 
     return (<div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setViewMode('active')}
+            className={`px-4 py-2 rounded-full text-xs font-bold border transition ${viewMode === 'active' ? 'bg-charcoal-900 text-gold-300 border-transparent' : 'bg-white text-charcoal-700 border-gold-300 hover:bg-gold-50'}`}
+          >
+            Active Bookings
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode('trash')}
+            className={`px-4 py-2 rounded-full text-xs font-bold border transition ${viewMode === 'trash' ? 'bg-red-700 text-white border-transparent' : 'bg-white text-charcoal-700 border-gold-300 hover:bg-red-50'}`}
+          >
+            Recycle Bin ({trashCount})
+          </button>
+        </div>
+      </div>
+
+      {viewMode === 'trash' && (
+        <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
+          Bookings in Recycle Bin are hidden from your revenue graphs and calendar dates. You can restore them anytime or delete them permanently.
+        </div>
+      )}
+
       <form onSubmit={(e) => { e.preventDefault(); load(); }} className="flex flex-wrap gap-3">
-        <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name, email, mobile, ref, venue" className="flex-1 min-w-60 rounded-full border border-gold-300 bg-white px-4 py-2 text-sm"/>
+        <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name, mobile, ref, or venue" className="flex-1 min-w-60 rounded-full border border-gold-300 bg-white px-4 py-2 text-sm"/>
         <select value={status} onChange={(e) => setStatus(e.target.value)} className="rounded-full border border-gold-300 bg-white px-4 py-2 text-sm capitalize">
           <option value="all">All statuses</option>
           {STATUSES.map((s) => <option key={s} value={s}>{label(s)}</option>)}
@@ -131,6 +234,7 @@ const Bookings = () => {
         <button className="gold-gradient-bg text-white px-5 py-2 rounded-full text-sm font-semibold">Search</button>
       </form>
       {error && <p className="text-red-600 text-sm">{error}</p>}
+      {notice && <p className="text-emerald-700 text-sm font-semibold">{notice}</p>}
       
       <div className="overflow-x-auto bg-white border border-gold-300/40 rounded-2xl shadow-sm">
         <table className="w-full text-sm text-left">
@@ -168,15 +272,41 @@ const Bookings = () => {
                   </select>
                 </td>
                 <td className="p-3 whitespace-nowrap">
-                  {b.booking_status !== 'confirmed' ? (
-                    <button onClick={() => updateStatus(b.id, 'confirmed')} className="px-3 py-1 bg-green-600 hover:bg-green-700 text-white rounded-lg text-xs font-semibold shadow-sm transition">
-                      ✓ Approve
-                    </button>
-                  ) : (
-                    <button onClick={() => openDetails(b)} className="px-3 py-1 border border-gold-400 text-gold-700 hover:bg-gold-50 rounded-lg text-xs font-semibold transition">
-                      View Details
-                    </button>
-                  )}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {viewMode === 'active' ? (
+                      <>
+                        {b.booking_status !== 'confirmed' ? (
+                          <button onClick={() => updateStatus(b.id, 'confirmed')} className="px-2.5 py-1 bg-green-600 hover:bg-green-700 text-white rounded-lg text-xs font-semibold shadow-sm transition">
+                            ✓ Approve
+                          </button>
+                        ) : (
+                          <button onClick={() => openDetails(b)} className="px-2.5 py-1 border border-gold-400 text-gold-700 hover:bg-gold-50 rounded-lg text-xs font-semibold transition">
+                            Details
+                          </button>
+                        )}
+                        {b.payment_status !== 'completed' && b.booking_status !== 'cancelled' && (
+                          <button onClick={() => markPaid(b)} className="px-2.5 py-1 bg-amber-50 border border-amber-300 text-amber-800 hover:bg-amber-100 rounded-lg text-xs font-semibold transition">
+                            Mark Paid
+                          </button>
+                        )}
+                        <button onClick={() => moveToTrash(b)} className="px-2.5 py-1 border border-red-200 text-red-600 hover:bg-red-50 rounded-lg text-xs font-semibold transition">
+                          Delete
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <button onClick={() => openDetails(b)} className="px-2.5 py-1 border border-gold-300 text-charcoal-700 hover:bg-gold-50 rounded-lg text-xs font-semibold transition">
+                          History
+                        </button>
+                        <button onClick={() => restoreBooking(b)} className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold transition">
+                          Restore
+                        </button>
+                        <button onClick={() => permanentDelete(b)} className="px-2.5 py-1 bg-red-600 hover:bg-red-700 text-white rounded-lg text-xs font-semibold transition">
+                          Delete Forever
+                        </button>
+                      </>
+                    )}
+                  </div>
                 </td>
               </tr>))}
             {bookings.length === 0 && <tr><td colSpan={10} className="p-6 text-center text-charcoal-500">No bookings found.</td></tr>}
@@ -317,27 +447,84 @@ const Bookings = () => {
     </div>);
 };
 const Notifications = () => {
-    const { notifications, markAsRead, markAllAsRead, refreshNotifications } = useNotifications();
+    const { notifications, markAsRead, markAllAsRead, deleteNotification, refreshNotifications } = useNotifications();
     useEffect(() => { refreshNotifications(); }, []);
-    return (<div className="space-y-3">
-      <button onClick={markAllAsRead} className="text-sm text-gold-700 hover:underline">Mark all as read</button>
-      {notifications.length === 0 && <p className="text-sm text-charcoal-500">No notifications yet.</p>}
-      {notifications.map((n) => (<div key={n.id} className={`rounded-2xl border p-4 ${n.is_read ? 'bg-white border-gold-200' : 'bg-gold-50 border-gold-400'}`}>
-          <div className="flex justify-between gap-3">
-            <h4 className="font-semibold text-sm">{n.title}</h4>
-            {!n.is_read && <button onClick={() => markAsRead(n.id)} className="text-xs text-gold-700 hover:underline shrink-0">Mark read</button>}
-          </div>
-          <p className="text-xs text-charcoal-600 mt-1">{n.message}</p>
-          {n.deliveries?.length > 0 && <div className="mt-3 space-y-1">
-              {n.deliveries.map((delivery) => <p key={delivery.id} className="text-xs text-charcoal-500">
-                  {delivery.purpose.replace(/_/g, ' ')} to {delivery.recipient || 'unconfigured recipient'}: <strong className={delivery.status === 'sent' ? 'text-green-700' : delivery.status === 'failed' ? 'text-red-700' : 'text-amber-700'}>{delivery.status}</strong>
-                  {' '}({delivery.attempt_count} attempts){delivery.last_error ? ` — ${delivery.last_error}` : ''}
-                </p>)}
-            </div>}
-          {n.payload && (<p className="text-xs text-charcoal-500 mt-2">
-              {n.payload.customer_name} - {n.payload.customer_mobile} - {n.payload.customer_email} - {n.payload.venue}
-            </p>)}
-        </div>))}
+
+    const getTypeBadge = (type) => {
+        if (type === 'booking_request') return { text: 'New Booking', cls: 'bg-blue-100 text-blue-800' };
+        if (type === 'status_update') return { text: 'Status Update', cls: 'bg-amber-100 text-amber-800' };
+        if (type === 'payment') return { text: 'Payment Received', cls: 'bg-emerald-100 text-emerald-800' };
+        return { text: 'Alert', cls: 'bg-gold-100 text-gold-800' };
+    };
+
+    return (<div className="space-y-4">
+      <div className="flex items-center justify-between">
+        <div>
+          <h3 className="font-serif text-xl font-bold text-charcoal-900">Recent Alerts</h3>
+          <p className="text-xs text-charcoal-500">Quick updates about new bookings, status changes, and customer messages.</p>
+        </div>
+        {notifications.length > 0 && (
+          <button onClick={markAllAsRead} className="px-4 py-1.5 rounded-full border border-gold-300 text-xs font-semibold text-gold-800 hover:bg-gold-50">
+            Mark all as read
+          </button>
+        )}
+      </div>
+
+      {notifications.length === 0 && (
+        <div className="bg-white border border-gold-200 rounded-2xl p-8 text-center text-sm text-charcoal-500">
+          No alerts right now.
+        </div>
+      )}
+
+      {notifications.map((n) => {
+          const badge = getTypeBadge(n.type);
+          const customerLine = n.payload
+            ? [n.payload.customer_name, n.payload.customer_mobile, n.payload.venue].filter(Boolean).join(' · ')
+            : '';
+          const headerSummary = n.payload?.customer_name && n.payload?.event_date
+            ? `${n.payload.customer_name} · ${n.payload.event_date}${n.payload.booking_ref ? ` (#${n.payload.booking_ref})` : ''}`
+            : n.title;
+          const emailSent = (n.deliveries || []).some((d) => d.status === 'sent' && !String(d.last_error || '').includes('Simulated'));
+          const emailFailed = (n.deliveries || []).some((d) => d.status === 'failed' || String(d.last_error || '').includes('Simulated'));
+
+          return (
+            <div key={n.id} className={`rounded-2xl border p-4 sm:p-5 transition ${n.is_read ? 'bg-white border-gold-200' : 'bg-gold-50/70 border-gold-400 shadow-xs'}`}>
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${badge.cls}`}>
+                    {badge.text}
+                  </span>
+                  {!n.is_read && <span className="w-2 h-2 rounded-full bg-gold-600" title="Unread" />}
+                  <h4 className="font-bold text-sm text-charcoal-900">{headerSummary}</h4>
+                </div>
+                <div className="flex items-center gap-3 text-xs text-charcoal-400">
+                  {n.created_at && <span>{String(n.created_at).slice(0, 16)}</span>}
+                  {!n.is_read && (
+                    <button onClick={() => markAsRead(n.id)} className="text-xs font-semibold text-gold-700 hover:underline">
+                      Mark read
+                    </button>
+                  )}
+                  <button onClick={() => deleteNotification(n.id)} className="text-xs font-semibold text-red-600 hover:underline">
+                    Delete
+                  </button>
+                </div>
+              </div>
+
+              <p className="text-sm text-charcoal-800 mt-2 leading-relaxed">{n.message}</p>
+
+              <div className="mt-3 pt-2.5 border-t border-gold-100 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="text-charcoal-600 font-medium">
+                  {customerLine || 'Studio notification'}
+                </span>
+                {(emailSent || emailFailed) && (
+                  <span className={`px-2.5 py-0.5 rounded-full font-semibold ${emailSent ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-800 border border-amber-200'}`}>
+                    {emailSent ? 'Email Sent' : 'Email Not Sent'}
+                  </span>
+                )}
+              </div>
+            </div>
+          );
+      })}
     </div>);
 };
 const Inquiries = () => {

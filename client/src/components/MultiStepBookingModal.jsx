@@ -115,11 +115,15 @@ export const MultiStepBookingModal = () => {
     const handleSubmitBooking = async () => {
         setIsSubmitting(true);
         try {
+            const selectedEvents = Array.isArray(draft.event_types) && draft.event_types.length > 0
+                ? draft.event_types
+                : (draft.event_type ? [draft.event_type] : ['Wedding']);
             const payload = {
                 customer_name: draft.customer_name,
                 customer_email: draft.customer_email,
                 customer_mobile: draft.customer_mobile,
-                event_type: draft.event_type,
+                event_type: selectedEvents.join(', '),
+                event_types: selectedEvents,
                 package_id: draft.package_id,
                 package_name: draft.package_name,
                 event_date: draft.event_date,
@@ -205,30 +209,51 @@ export const MultiStepBookingModal = () => {
         {/* Step Contents */}
         <div className="p-6 sm:p-8 max-h-[70vh] overflow-y-auto">
 
-          {/* STEP 1: EVENT TYPE */}
+          {/* STEP 1: MULTIPLE EVENT SELECTION */}
           {currentStep === 1 && (<div className="space-y-6 animate-fade-in">
               <div className="text-center max-w-xl mx-auto">
-                <h4 className="font-serif text-2xl font-bold text-charcoal-900">Step 1: What Event Are We Capturing?</h4>
-                <p className="text-xs text-charcoal-600 mt-1 font-medium">Select the ceremony you are planning to customize your crew and equipment.</p>
+                <h4 className="font-serif text-2xl font-bold text-charcoal-900">Step 1: Select Your Events</h4>
+                <p className="text-xs text-charcoal-600 mt-1 font-medium">Choose one or multiple ceremonies to include in your single booking request.</p>
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-4">
                 {EVENT_TYPES.map((type) => {
-                  const isSelected = draft.event_type === type;
+                  const selectedList = Array.isArray(draft.event_types) ? draft.event_types : (draft.event_type ? [draft.event_type] : []);
+                  const isSelected = selectedList.includes(type);
+                  const toggleEvent = () => {
+                    setDraft((prev) => {
+                      const curr = Array.isArray(prev.event_types) ? prev.event_types : (prev.event_type ? [prev.event_type] : []);
+                      const next = curr.includes(type) ? curr.filter((t) => t !== type) : [...curr, type];
+                      return { ...prev, event_types: next, event_type: next.join(', ') };
+                    });
+                  };
                   return (
                     <button
                       key={type}
                       type="button"
-                      onClick={() => setDraft((prev) => ({ ...prev, event_type: type }))}
-                      className={`p-4 rounded-2xl border-2 text-center transition-all duration-200 flex flex-col items-center justify-center gap-2.5 cursor-pointer ${isSelected
+                      onClick={toggleEvent}
+                      aria-pressed={isSelected}
+                      className={`relative p-4 rounded-2xl border-2 text-center transition-all duration-200 flex flex-col items-center justify-center gap-2.5 cursor-pointer ${isSelected
                         ? 'gold-gradient-bg text-white font-bold border-amber-600 shadow-lg shadow-amber-500/25 scale-[1.03]'
                         : 'bg-white text-charcoal-800 border-slate-200/90 hover:border-amber-400 hover:shadow-md hover:bg-amber-50/20'}`}
                     >
+                      <span className={`absolute top-2.5 right-2.5 w-5 h-5 rounded-full flex items-center justify-center border ${isSelected ? 'bg-white text-amber-700 border-white' : 'border-slate-300 bg-white/80'}`}>
+                        {isSelected && <Check className="w-3 h-3 stroke-[3]" />}
+                      </span>
                       <Calendar className={`w-7 h-7 transition-colors ${isSelected ? 'text-white fill-white/20' : 'text-amber-600'}`}/>
                       <span className={`text-xs font-bold tracking-wide ${isSelected ? 'text-white' : 'text-charcoal-800'}`}>{type}</span>
                     </button>
                   );
                 })}
+              </div>
+
+              <div className="p-3.5 rounded-2xl bg-gold-50/60 border border-gold-200/70 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-semibold text-charcoal-700">
+                  Selected Events ({(draft.event_types || []).length}):
+                </span>
+                <span className="font-bold text-gold-800">
+                  {(draft.event_types || []).length > 0 ? draft.event_types.join(', ') : 'Please select at least one event'}
+                </span>
               </div>
             </div>)}
 
@@ -391,6 +416,10 @@ export const MultiStepBookingModal = () => {
               </div>
 
               <div className="bg-white rounded-2xl p-6 border border-gold-300/50 shadow-sm space-y-4 text-xs">
+                <div className="pb-3 border-b border-gold-100 flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-bold text-charcoal-700">Selected Events:</span>
+                  <span className="font-bold text-gold-700">{(draft.event_types && draft.event_types.length ? draft.event_types.join(', ') : draft.event_type) || 'Wedding'}</span>
+                </div>
                 <div className="flex justify-between pb-3 border-b border-gold-200 font-bold text-sm">
                   <span>Selected Package: {draft.package_name}</span>
                   <span className="text-gold-600">₹{draft.package_price.toLocaleString()}{draft.package_price_max ? ` – ₹${draft.package_price_max.toLocaleString()}` : ''}</span>
@@ -486,6 +515,10 @@ export const MultiStepBookingModal = () => {
             {currentStep < 6 ? (<button
                 type="button"
                 onClick={() => {
+                    if (currentStep === 1 && (!draft.event_types || draft.event_types.length === 0)) {
+                        alert('Please select at least one event type.');
+                        return;
+                    }
                     if (currentStep === 2 && !draft.package_id) {
                         alert('Please select a package to continue.');
                         return;

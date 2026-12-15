@@ -7,6 +7,7 @@ const MAX_DELIVERY_ATTEMPTS = 3;
 let ioInstance = null;
 
 function setSocketIOInstance(io) { ioInstance = io; }
+function emitPublicEvent(event, payload = {}) { if (ioInstance) ioInstance.emit(event, payload); }
 function disconnectManagers() { if (ioInstance) ioInstance.in('managers').disconnectSockets(true); }
 function delay(ms) { return new Promise((resolve) => setTimeout(resolve, ms)); }
 
@@ -187,4 +188,4 @@ async function sendBookingStatusEmail(notificationId, booking, status) {
     html);
 }
 
-module.exports = { setSocketIOInstance, disconnectManagers, sendInstantBookingNotification, sendBookingStatusEmail };
+module.exports = { setSocketIOInstance, emitPublicEvent, disconnectManagers, sendInstantBookingNotification, sendBookingStatusEmail };

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { apiRequest } from '../api';
-import { Star, Check, EyeOff, Trash2, Award, MessageSquare } from 'lucide-react';
+import { notifyLiveSync } from '../utils/liveSync';
+import { Star, Check, XCircle, EyeOff, Trash2, Award, MessageSquare } from 'lucide-react';
 
 const box = 'bg-white border border-gold-300/40 rounded-3xl p-6 shadow-sm space-y-5';
 
@@ -8,13 +9,15 @@ export const FeedbackManager = () => {
   const [reviews, setReviews] = useState([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState('all');
+  const [page, setPage] = useState(1);
   const [error, setError] = useState('');
   const [replyDrafts, setReplyDrafts] = useState({});
+  const pageSize = 20;
 
-  const load = async () => {
+  const load = async (targetPage = page) => {
     setLoading(true);
     try {
-      const data = await apiRequest('/reviews/admin');
+      const data = await apiRequest(`/reviews/admin?page=${targetPage}&limit=${pageSize}`);
       setReviews(data.reviews || []);
     } catch (err) {
       setError(err.message || 'Failed to load reviews.');
@@ -24,8 +27,8 @@ export const FeedbackManager = () => {
   };
 
   useEffect(() => {
-    load();
-  }, []);
+    load(page);
+  }, [page]);
 
   const updateReview = async (id, patch) => {
     setError('');
@@ -34,7 +37,8 @@ export const FeedbackManager = () => {
         method: 'PATCH',
         body: JSON.stringify(patch),
       });
-      load();
+      notifyLiveSync('reviews:updated');
+      load(page);
     } catch (err) {
       setError(err.message || 'Failed to update review.');
     }
@@ -45,7 +49,8 @@ export const FeedbackManager = () => {
     setError('');
     try {
       await apiRequest(`/reviews/admin/${id}`, { method: 'DELETE' });
-      load();
+      notifyLiveSync('reviews:updated');
+      load(page);
     } catch (err) {
       setError(err.message || 'Failed to delete review.');
     }
@@ -61,12 +66,12 @@ export const FeedbackManager = () => {
             <MessageSquare className="w-5 h-5 text-gold-600" /> Customer Feedback &amp; Reviews
           </h3>
           <p className="text-xs text-charcoal-500">
-            Approve reviews before they appear publicly, hide spam, or post a studio reply.
+            Approve reviews before they appear publicly, reject spam, or post a studio reply.
           </p>
         </div>
 
         <div className="flex flex-wrap gap-1.5 text-xs">
-          {['all', 'pending', 'approved', 'hidden'].map((tab) => (
+          {['all', 'pending', 'approved', 'rejected', 'hidden'].map((tab) => (
             <button
               key={tab}
               type="button"
@@ -103,6 +108,8 @@ export const FeedbackManager = () => {
                         ? 'bg-emerald-100 text-emerald-800'
                         : rev.status === 'pending'
                         ? 'bg-amber-100 text-amber-800'
+                        : rev.status === 'rejected'
+                        ? 'bg-red-100 text-red-700'
                         : 'bg-charcoal-200 text-charcoal-700'
                     }`}
                   >
@@ -133,7 +140,16 @@ export const FeedbackManager = () => {
                     onClick={() => updateReview(rev.id, { status: 'approved' })}
                     className="px-3 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 hover:bg-emerald-100 text-xs font-semibold flex items-center gap-1"
                   >
-                    <Check className="w-3.5 h-3.5" /> Publish
+                    <Check className="w-3.5 h-3.5" /> Approve
+                  </button>
+                )}
+                {rev.status !== 'rejected' && (
+                  <button
+                    type="button"
+                    onClick={() => updateReview(rev.id, { status: 'rejected' })}
+                    className="px-3 py-1 rounded-lg border border-red-200 text-red-700 hover:bg-red-50 text-xs font-semibold flex items-center gap-1"
+                  >
+                    <XCircle className="w-3.5 h-3.5" /> Reject
                   </button>
                 )}
                 {rev.status !== 'hidden' && (
@@ -185,6 +201,29 @@ export const FeedbackManager = () => {
             </div>
           </div>
         ))}
+      </div>
+
+      {/* Pagination Controls */}
+      <div className="flex items-center justify-between pt-2 border-t border-gold-100 text-xs">
+        <span className="text-charcoal-500">Page {page}</span>
+        <div className="flex gap-2">
+          <button
+            type="button"
+            disabled={page <= 1}
+            onClick={() => setPage((p) => Math.max(1, p - 1))}
+            className="px-3 py-1 rounded-lg border border-gold-200 disabled:opacity-40"
+          >
+            Previous
+          </button>
+          <button
+            type="button"
+            disabled={reviews.length < pageSize}
+            onClick={() => setPage((p) => p + 1)}
+            className="px-3 py-1 rounded-lg border border-gold-200 disabled:opacity-40"
+          >
+            Next
+          </button>
+        </div>
       </div>
     </div>
   );

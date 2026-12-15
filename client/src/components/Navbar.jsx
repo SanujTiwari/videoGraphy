@@ -26,6 +26,7 @@ import { useTheme } from '../context/ThemeContext';
 import { useNotifications } from '../context/NotificationContext';
 import { useBooking } from '../context/BookingContext';
 import { useStudioSettings } from '../context/useStudioSettings';
+import { BrandLogo } from './BrandLogo';
 
 const WHATSAPP_MESSAGE =
   'Hello Anmol VideoGraphy, I am interested in your wedding photography and videography services. I would like to know more about your packages.';
@@ -99,9 +100,7 @@ export const Navbar = () => {
             to="/"
             className="flex items-center gap-1 sm:gap-3 shrink-0 group"
           >
-            <div className="w-8 h-8 sm:w-12 sm:h-12 rounded-full bg-gradient-to-br from-blue-700 via-blue-600 to-blue-400 flex items-center justify-center text-white shadow-lg shadow-blue-500/25 group-hover:scale-105 transition-transform duration-300 shrink-0">
-              <Camera className="w-6 h-6" />
-            </div>
+            <BrandLogo size="md" className="group-hover:scale-105 transition-transform duration-300" />
 
             <div className="flex flex-col items-start text-left leading-none">
 

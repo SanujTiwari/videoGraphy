@@ -57,6 +57,10 @@ async function migrateAvailabilitySchema() {
   await tx.prepare("ALTER TABLE availability_blocks ADD COLUMN IF NOT EXISTS end_date TEXT").run();
   await tx.prepare("ALTER TABLE availability_blocks ADD COLUMN IF NOT EXISTS is_active INTEGER NOT NULL DEFAULT 1").run();
   await tx.prepare("ALTER TABLE availability_blocks ADD COLUMN IF NOT EXISTS updated_at TEXT").run();
+  await tx.prepare("ALTER TABLE bookings ADD COLUMN IF NOT EXISTS event_types_json TEXT").run();
+  await tx.prepare("ALTER TABLE bookings ADD COLUMN IF NOT EXISTS deleted_at TEXT").run();
+  await tx.prepare("ALTER TABLE albums ADD COLUMN IF NOT EXISTS category TEXT DEFAULT 'Wedding'").run();
+  await tx.prepare("ALTER TABLE albums ADD COLUMN IF NOT EXISTS event_date TEXT").run();
   await tx.prepare("ALTER TABLE availability_blocks ADD COLUMN IF NOT EXISTS created_at TEXT DEFAULT to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS')").run();
 
   const duplicates = await tx.prepare(`

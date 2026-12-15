@@ -31,6 +31,13 @@ router.patch('/admin/read-all', authenticateToken, requireRole(['owner', 'manage
     await db.prepare('UPDATE notifications SET is_read = 1').run();
     return res.json({ message: 'All notifications marked as read' });
 });
+// DELETE /api/admin/notifications/:id - Delete a notification
+router.delete('/admin/:id', authenticateToken, requireRole(['owner', 'manager']), async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id < 1) return res.status(400).json({ error: 'Invalid notification ID.' });
+    await db.prepare('DELETE FROM notifications WHERE id = ?').run(id);
+    return res.json({ message: 'Notification deleted.' });
+});
 // This former test endpoint sent fabricated customer data to an external address.
 router.post('/admin/test', authenticateToken, requireRole(['owner', 'manager']), async (_req, res) => {
     return res.status(410).json({ error: 'Test booking notifications are disabled. Test delivery in a separate staging environment.' });

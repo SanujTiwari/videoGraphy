@@ -13,19 +13,43 @@ const {
 } = require("../services/availabilityService");
 
 const router = Router();
-// Helper to generate unique booking reference
-function generateBookingRef() {
-    const randomNum = crypto.randomBytes(8).toString('hex').toUpperCase();
-    const year = new Date().getFullYear();
-    return `AV-${year}-${randomNum}`;
+// Helper to generate unique booking reference with customer name and event date
+function generateBookingRef(customerName, eventDate) {
+    const cleanName = String(customerName || 'GUEST')
+        .trim()
+        .split(/\s+/)[0]
+        .replace(/[^a-zA-Z0-9]/g, '')
+        .toUpperCase()
+        .slice(0, 8) || 'GUEST';
+    const cleanDate = String(eventDate || '').replace(/[^0-9]/g, '').slice(0, 8) || String(new Date().getFullYear());
+    const randomCode = crypto.randomBytes(2).toString('hex').toUpperCase();
+    return `${cleanName}-${cleanDate}-${randomCode}`;
 }
 
 // POST /api/bookings - Submit new booking request (Public or Logged-in Customer)
 router.post('/', (req, res, next) => req.headers.authorization ? authenticateToken(req, res, next) : next(), async (req, res) => {
     try {
-        const { customer_name, customer_email, customer_mobile, event_type, package_id, package_name, event_date, event_start_time, event_end_time, venue, city, guest_count, special_requirements, add_ons, coupon_code } = req.body;
+        const { customer_name, customer_email, customer_mobile, event_type, event_types, package_id, package_name, event_date, event_start_time, event_end_time, venue, city, guest_count, special_requirements, add_ons, coupon_code } = req.body;
         const customer_id = req.user?.role === 'customer' ? req.user.id : null;
-        if (![customer_name, customer_email, customer_mobile, event_type, event_date, venue, city].every(value => typeof value === 'string' && value.trim())) {
+        const rawEvents = Array.isArray(event_types)
+            ? event_types
+            : typeof event_type === 'string'
+                ? event_type.split(',')
+                : [];
+        const normalizedEvents = Array.from(
+            new Set(
+                rawEvents
+                    .filter((item) => typeof item === 'string')
+                    .map((item) => item.trim().slice(0, 60))
+                    .filter(Boolean)
+            )
+        );
+        if (normalizedEvents.length === 0) {
+            return res.status(400).json({ error: 'Please select at least one event type.' });
+        }
+        const resolvedEventType = normalizedEvents.join(', ');
+        const resolvedEventTypesJson = JSON.stringify(normalizedEvents);
+        if (![customer_name, customer_email, customer_mobile, event_date, venue, city].every(value => typeof value === 'string' && value.trim())) {
             return res.status(400).json({
                 error: 'Mandatory fields missing. Please provide name, email, mobile, event_type, event_date, venue, and city.',
             });
@@ -98,16 +122,16 @@ router.post('/', (req, res, next) => req.headers.authorization ? authenticateTok
             const advancePercent = studioSettings?.advance_percentage ?? 30.0;
             const advanceAmount = Math.round((finalTotal * advancePercent) / 100);
             const remainingAmount = finalTotal - advanceAmount;
-            const bookingRef = generateBookingRef();
+            const bookingRef = generateBookingRef(customer_name, event_date);
             const insertBookingStmt = tx.prepare(`
       INSERT INTO bookings (
         booking_ref, customer_id, customer_name, customer_email, customer_mobile,
-        event_type, package_id, package_name, event_date, event_start_time, event_end_time,
+        event_type, event_types_json, package_id, package_name, event_date, event_start_time, event_end_time,
         venue, city, guest_count, special_requirements, total_amount, advance_amount,
         remaining_amount, payment_status, booking_status
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 'pending')
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 'pending')
     `);
-            const bookingResult = await insertBookingStmt.run(bookingRef, customer_id || null, customer_name, customer_email, customer_mobile, event_type, package_id || null, selectedPackageName, event_date, event_start_time || '10:00', event_end_time || '22:00', venue, city, guest_count || null, special_requirements || null, finalTotal, advanceAmount, remainingAmount);
+            const bookingResult = await insertBookingStmt.run(bookingRef, customer_id || null, customer_name, customer_email, customer_mobile, resolvedEventType, resolvedEventTypesJson, package_id || null, selectedPackageName, event_date, event_start_time || '10:00', event_end_time || '22:00', venue, city, guest_count || null, special_requirements || null, finalTotal, advanceAmount, remainingAmount);
             const bookingId = Number(bookingResult.lastInsertRowid);
             const insertItemStmt = tx.prepare(`
       INSERT INTO booking_items (booking_id, item_type, item_name, quantity, unit_price, total_price)
@@ -123,12 +147,12 @@ router.post('/', (req, res, next) => req.headers.authorization ? authenticateTok
             await tx.prepare(`
       INSERT INTO audit_logs (user_name, action, details)
       VALUES (?, 'BOOKING_SUBMITTED', ?)
-    `).run(customer_name, `Submitted booking #${bookingRef} for ${event_type} on ${event_date}`);
+    `).run(customer_name, `Submitted booking #${bookingRef} for ${resolvedEventType} on ${event_date}`);
             const response = {
                 message: 'Booking request submitted successfully!',
                 booking: {
                     id: bookingId, booking_ref: bookingRef, customer_name, customer_email, customer_mobile,
-                    event_type, package_name: selectedPackageName, event_date, venue: `${venue}, ${city}`,
+                    event_type: resolvedEventType, event_types: normalizedEvents, package_name: selectedPackageName, event_date, venue: `${venue}, ${city}`,
                     total_amount: finalTotal, advance_amount: advanceAmount, remaining_amount: remainingAmount,
                     booking_status: 'pending', payment_status: 'pending',
                 },
@@ -139,7 +163,7 @@ router.post('/', (req, res, next) => req.headers.authorization ? authenticateTok
                 response,
                 notification: {
                     booking_id: bookingId, booking_ref: bookingRef, customer_name, customer_email, customer_mobile,
-                    event_type, package_name: selectedPackageName, package_price_max: packagePriceMax, add_ons: selectedAddons,
+                    event_type: resolvedEventType, package_name: selectedPackageName, package_price_max: packagePriceMax, add_ons: selectedAddons,
                     event_date, event_time: event_start_time, venue: `${venue}, ${city}`, total_amount: finalTotal,
                     advance_amount: advanceAmount, special_requirements, created_at: new Date().toISOString(),
                 },
@@ -194,15 +218,17 @@ router.get('/my-bookings', authenticateToken, async (req, res) => {
         return res.status(401).json({ error: 'Unauthorized' });
     const bookings = await db.prepare(`
     SELECT * FROM bookings
-    WHERE customer_id = ? OR customer_email = ?
+    WHERE deleted_at IS NULL AND (customer_id = ? OR customer_email = ?)
     ORDER BY id DESC
   `).all(req.user.id, req.user.email);
     return res.json({ bookings });
 });
 // GET /api/admin/bookings - Searchable, filterable list for Admin & Manager
 router.get('/admin/all', authenticateToken, requireRole(['owner', 'manager']), async (req, res) => {
-    const { status, payment_status, search, date } = req.query;
-    let query = 'SELECT * FROM bookings WHERE 1=1';
+    const { status, payment_status, search, date, deleted } = req.query;
+    let query = deleted === 'only'
+        ? 'SELECT * FROM bookings WHERE deleted_at IS NOT NULL'
+        : 'SELECT * FROM bookings WHERE deleted_at IS NULL';
     const params = [];
     if (status && status !== 'all') {
         query += ' AND booking_status = ?';
@@ -221,9 +247,10 @@ router.get('/admin/all', authenticateToken, requireRole(['owner', 'manager']), a
         const term = `%${search}%`;
         params.push(term, term, term, term, term);
     }
-    query += ' ORDER BY id DESC';
+    query += deleted === 'only' ? ' ORDER BY deleted_at DESC, id DESC' : ' ORDER BY id DESC';
     const bookings = await db.prepare(query).all(...params);
-    return res.json({ bookings });
+    const trashRow = await db.prepare('SELECT COUNT(*) AS count FROM bookings WHERE deleted_at IS NOT NULL').get();
+    return res.json({ bookings, trash_count: Number(trashRow?.count || 0) });
 });
 // GET /api/admin/bookings/:id - Single booking details
 router.get('/admin/:id', authenticateToken, requireRole(['owner', 'manager']), async (req, res) => {
@@ -356,6 +383,122 @@ router.post('/admin/:id/assign-staff', authenticateToken, requireRole(['owner', 
     VALUES (?, ?, ?)
   `).run(bookingId, staff_id, role_assigned);
     return res.json({ message: 'Staff member assigned successfully' });
+});
+
+// PATCH /api/bookings/admin/:id/payment - Record received payment / mark paid
+router.patch('/admin/:id/payment', authenticateToken, requireRole(['owner', 'manager']), async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id < 1) return res.status(400).json({ error: 'Invalid booking ID.' });
+    const { payment_status = 'completed', amount } = req.body || {};
+    if (!['pending', 'partial', 'completed'].includes(payment_status)) {
+        return res.status(400).json({ error: 'Invalid payment status.' });
+    }
+    const booking = await db.prepare('SELECT * FROM bookings WHERE id = ? AND deleted_at IS NULL').get(id);
+    if (!booking) return res.status(404).json({ error: 'Booking not found.' });
+
+    const paidAmount = amount !== undefined && Number(amount) > 0
+        ? Number(amount)
+        : payment_status === 'completed'
+            ? Number(booking.total_amount || 0)
+            : 0;
+
+    await db.transaction(async (tx) => {
+        await tx.prepare('UPDATE bookings SET payment_status = ? WHERE id = ?').run(payment_status, id);
+        if (paidAmount > 0 && payment_status === 'completed') {
+            const existingPaid = await tx.prepare("SELECT COALESCE(SUM(amount), 0) AS total FROM payments WHERE booking_id = ? AND status = 'success'").get(id);
+            const alreadyPaid = Number(existingPaid?.total || 0);
+            const delta = Math.max(0, paidAmount - alreadyPaid);
+            if (delta > 0) {
+                await tx.prepare(`
+                    INSERT INTO payments (booking_id, amount, payment_type, payment_method, status, transaction_id)
+                    VALUES (?, ?, 'final', 'manual', 'success', ?)
+                `).run(id, delta, `ADMIN-${Date.now()}`);
+            }
+        }
+        await tx.prepare(`
+            INSERT INTO booking_status_history (booking_id, status, notes, changed_by_name)
+            VALUES (?, ?, ?, ?)
+        `).run(id, booking.booking_status, `Payment status marked as ${payment_status}`, req.user?.full_name || 'Admin');
+    });
+
+    return res.json({ message: `Payment updated to ${payment_status}.`, payment_status });
+});
+
+// DELETE /api/bookings/admin/:id - Soft delete (move to Recycle Bin, keep history)
+router.delete('/admin/:id', authenticateToken, requireRole(['owner', 'manager']), async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id < 1) return res.status(400).json({ error: 'Invalid booking ID.' });
+
+    const moved = await db.transaction(async (tx) => {
+        const booking = await tx.prepare('SELECT * FROM bookings WHERE id = ? AND deleted_at IS NULL').get(id);
+        if (!booking) return null;
+        await releaseBookingResources(booking.id, tx);
+        await tx.prepare("UPDATE bookings SET deleted_at = to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS') WHERE id = ?").run(id);
+        await tx.prepare(`
+            INSERT INTO booking_status_history (booking_id, status, notes, changed_by_name)
+            VALUES (?, ?, 'Moved to Recycle Bin by admin.', ?)
+        `).run(id, booking.booking_status, req.user?.full_name || 'Admin');
+        await tx.prepare(`
+            INSERT INTO audit_logs (user_name, action, details)
+            VALUES (?, 'BOOKING_TRASHED', ?)
+        `).run(req.user?.full_name || 'Admin', `Moved booking #${booking.booking_ref} to Recycle Bin`);
+        return booking;
+    });
+
+    if (!moved) return res.status(404).json({ error: 'Booking not found or already in Recycle Bin.' });
+    return res.json({ message: `Booking #${moved.booking_ref} moved to Recycle Bin.` });
+});
+
+// POST /api/bookings/admin/:id/restore - Restore booking from Recycle Bin
+router.post('/admin/:id/restore', authenticateToken, requireRole(['owner', 'manager']), async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id < 1) return res.status(400).json({ error: 'Invalid booking ID.' });
+
+    const restored = await db.transaction(async (tx) => {
+        const booking = await tx.prepare('SELECT * FROM bookings WHERE id = ? AND deleted_at IS NOT NULL').get(id);
+        if (!booking) return null;
+        await tx.prepare('UPDATE bookings SET deleted_at = NULL WHERE id = ?').run(id);
+        await tx.prepare(`
+            INSERT INTO booking_status_history (booking_id, status, notes, changed_by_name)
+            VALUES (?, ?, 'Restored from Recycle Bin by admin.', ?)
+        `).run(id, booking.booking_status, req.user?.full_name || 'Admin');
+        await tx.prepare(`
+            INSERT INTO audit_logs (user_name, action, details)
+            VALUES (?, 'BOOKING_RESTORED', ?)
+        `).run(req.user?.full_name || 'Admin', `Restored booking #${booking.booking_ref} from Recycle Bin`);
+        return booking;
+    });
+
+    if (!restored) return res.status(404).json({ error: 'Booking not found in Recycle Bin.' });
+    return res.json({ message: `Booking #${restored.booking_ref} restored.` });
+});
+
+// DELETE /api/bookings/admin/:id/permanent - Permanently delete from Recycle Bin
+router.delete('/admin/:id/permanent', authenticateToken, requireRole(['owner', 'manager']), async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id < 1) return res.status(400).json({ error: 'Invalid booking ID.' });
+
+    const deleted = await db.transaction(async (tx) => {
+        const booking = await tx.prepare('SELECT * FROM bookings WHERE id = ? AND deleted_at IS NOT NULL').get(id);
+        if (!booking) return null;
+        await tx.prepare('DELETE FROM booking_submissions WHERE booking_id = ?').run(id);
+        await tx.prepare('DELETE FROM notifications WHERE booking_id = ?').run(id);
+        await tx.prepare('DELETE FROM staff_assignments WHERE booking_id = ?').run(id);
+        await tx.prepare('DELETE FROM booking_resource_allocations WHERE booking_id = ?').run(id);
+        await tx.prepare('DELETE FROM payments WHERE booking_id = ?').run(id);
+        await tx.prepare('DELETE FROM media_deliveries WHERE booking_id = ?').run(id);
+        await tx.prepare('DELETE FROM booking_status_history WHERE booking_id = ?').run(id);
+        await tx.prepare('DELETE FROM booking_items WHERE booking_id = ?').run(id);
+        await tx.prepare('DELETE FROM bookings WHERE id = ?').run(id);
+        await tx.prepare(`
+            INSERT INTO audit_logs (user_name, action, details)
+            VALUES (?, 'BOOKING_DELETED_PERMANENT', ?)
+        `).run(req.user?.full_name || 'Admin', `Permanently deleted booking #${booking.booking_ref}`);
+        return booking;
+    });
+
+    if (!deleted) return res.status(404).json({ error: 'Booking must be in Recycle Bin before permanent deletion.' });
+    return res.json({ message: `Booking #${deleted.booking_ref} permanently deleted.` });
 });
 
 module.exports = router;

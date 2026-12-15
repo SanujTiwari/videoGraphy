@@ -217,7 +217,7 @@ async function checkAvailability({
   const approvedBookingsOnDate = await connection.prepare(`
     SELECT id, booking_ref, event_date, event_start_time, event_end_time, package_name, booking_status
     FROM bookings 
-    WHERE event_date BETWEEN ? AND ? AND booking_status IN (${approvedMarks}) AND id != ?
+    WHERE deleted_at IS NULL AND event_date BETWEEN ? AND ? AND booking_status IN (${approvedMarks}) AND id != ?
   `).all(firstDate, lastDate, ...APPROVED_STATUSES, ignoreBookingId || 0);
   const sameDateBookings = approvedBookingsOnDate.filter(b => b.event_date === date);
 

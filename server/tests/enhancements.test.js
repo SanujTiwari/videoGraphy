@@ -123,12 +123,14 @@ const db = {
         state.albums.push({
           id,
           title: args[0],
-          description: args[1],
-          cover_image_url: args[2],
-          cover_public_id: args[3],
-          external_url: args[4],
-          is_active: args[5],
-          display_order: args[6],
+          category: args[1],
+          event_date: args[2],
+          description: args[3],
+          cover_image_url: args[4],
+          cover_public_id: args[5],
+          external_url: args[6],
+          is_active: args[7],
+          display_order: args[8],
         });
         return { lastInsertRowid: id };
       }
@@ -256,24 +258,17 @@ async function withServer(fn) {
   }
 }
 
-test('100 MB video upload signature and validation', async () => {
+test('video upload signature allows any valid video size and rejects invalid MIME', async () => {
   const token = generateToken({ id: 1, session_version: 0 });
   await withServer(async (base) => {
     const okRes = await fetch(`${base}/gallery/admin/upload-signature`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ media_type: 'video', mime_type: 'video/mp4', file_size: 95 * 1024 * 1024 }),
+      body: JSON.stringify({ media_type: 'video', mime_type: 'video/mp4', file_size: 250 * 1024 * 1024 }),
     });
     assert.equal(okRes.status, 200);
     const okData = await okRes.json();
-    assert.equal(okData.max_bytes, 100 * 1024 * 1024);
-
-    const tooBigRes = await fetch(`${base}/gallery/admin/upload-signature`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ media_type: 'video', mime_type: 'video/mp4', file_size: 101 * 1024 * 1024 }),
-    });
-    assert.equal(tooBigRes.status, 400);
+    assert.ok(okData.signature);
 
     const badMimeRes = await fetch(`${base}/gallery/admin/upload-signature`, {
       method: 'POST',
@@ -377,7 +372,9 @@ test('hero slider CRUD and reorder', async () => {
     });
     assert.equal(reorder.status, 200);
 
-    const pub = await (await fetch(`${base}/slider`)).json();
+    const sliderRes = await fetch(`${base}/slider`);
+    assert.match(sliderRes.headers.get('cache-control') || '', /no-store/);
+    const pub = await sliderRes.json();
     assert.equal(pub.slides.length, 2);
     assert.equal(pub.slides[0].crop.zoom, 1.2);
   });

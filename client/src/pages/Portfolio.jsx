@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { apiRequest, SERVER_URL } from '../api';
 import { LightboxModal } from '../components/LightboxModal';
 import { PageHeader } from '../components/PageHeader';
+import { AlbumsSection } from '../components/AlbumsSection';
 import { Play } from 'lucide-react';
 
 export const Portfolio = () => {
@@ -64,6 +65,9 @@ export const Portfolio = () => {
           })}
         </div>
       </section>
+      <div className="pb-16">
+        <AlbumsSection />
+      </div>
       <LightboxModal item={active} onClose={() => setActive(null)}/>
     </>);
 };

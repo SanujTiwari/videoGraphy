@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState } from 'react';
 const initialDraft = {
     event_type: 'Wedding',
+    event_types: ['Wedding'],
     package_id: null,
     package_name: '',
     package_price: 0,

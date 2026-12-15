@@ -2,6 +2,7 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { Camera, Phone, Mail, MapPin, MessageCircle, Heart } from 'lucide-react';
 import { useStudioSettings } from '../context/useStudioSettings';
+import { BrandLogo } from './BrandLogo';
 
 // Crisp official vector logos for social platforms
 const InstagramIcon = ({ className = "w-4 h-4" }) => (
@@ -35,9 +36,7 @@ export const Footer = () => {
             {/* Brand Info */}
             <div className="space-y-4">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-full gold-gradient-bg flex items-center justify-center text-white shadow-md shrink-0">
-                  <Camera className="w-5 h-5"/>
-                </div>
+                <BrandLogo size="md" />
                 <div className="flex flex-col items-start text-left leading-none">
                   <span className="font-serif text-base font-semibold tracking-wide text-white leading-tight whitespace-nowrap">
                     Anmol

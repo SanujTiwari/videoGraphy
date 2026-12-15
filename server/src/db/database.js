@@ -453,6 +453,10 @@ CREATE TABLE IF NOT EXISTS hero_slides (
 ALTER TABLE availability_blocks ADD COLUMN IF NOT EXISTS end_date TEXT;
 ALTER TABLE availability_blocks ADD COLUMN IF NOT EXISTS is_active INTEGER NOT NULL DEFAULT 1;
 ALTER TABLE availability_blocks ADD COLUMN IF NOT EXISTS updated_at TEXT;
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS event_types_json TEXT;
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS deleted_at TEXT;
+ALTER TABLE albums ADD COLUMN IF NOT EXISTS category TEXT DEFAULT 'Wedding';
+ALTER TABLE albums ADD COLUMN IF NOT EXISTS event_date TEXT;
 `;
 async function connectDB() {
     // connectDB applies the base schema; require explicit staging confirmation.
@@ -497,8 +501,8 @@ async function checkSchemaReady() {
         ('availability_blocks', 'block_type'), ('availability_blocks', 'end_date'), ('availability_blocks', 'is_active'),
         ('studio_teams', 'team_type'),
         ('booking_resource_allocations', 'resource_id'), ('gallery_photos', 'media_type'),
-        ('albums', 'title'), ('album_images', 'image_url'), ('hero_slides', 'image_url'),
-        ('bookings', 'event_start_time'), ('booking_items', 'booking_id'), ('booking_submissions', 'request_hash'),
+        ('albums', 'title'), ('albums', 'category'), ('albums', 'event_date'), ('album_images', 'image_url'), ('hero_slides', 'image_url'),
+        ('bookings', 'event_start_time'), ('bookings', 'event_types_json'), ('bookings', 'deleted_at'), ('booking_items', 'booking_id'), ('booking_submissions', 'request_hash'),
         ('booking_status_history', 'booking_id'), ('payments', 'booking_id'),
         ('notifications', 'payload_json'), ('notification_deliveries', 'status'), ('notification_deliveries', 'purpose')
       ) AS required(table_name, column_name)

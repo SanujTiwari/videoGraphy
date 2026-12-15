@@ -48,23 +48,12 @@ router.post('/admin/upload-signature', authenticateToken, requireRole(['owner', 
         : 'Unsupported image format. Allowed: JPG, PNG, WebP.'
     });
   }
-  const maxBytes = media_type === 'video' ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES;
-  if (file_size !== undefined) {
-    const sizeNum = Number(file_size);
-    if (!Number.isFinite(sizeNum) || sizeNum <= 0 || sizeNum > maxBytes) {
-      return res.status(400).json({
-        error: media_type === 'video'
-          ? 'Video must be larger than 0 bytes and no larger than 100 MB.'
-          : 'Image must be larger than 0 bytes and no larger than 15 MB.'
-      });
-    }
-  }
   const safePrefix = ['anmol_videography', 'anmol_albums', 'anmol_hero_slider'].includes(folder_prefix)
     ? folder_prefix
     : 'anmol_videography';
   try {
     const sig = await createUploadSignature({ category, media_type, folderPrefix: safePrefix });
-    return res.json({ ...sig, max_bytes: maxBytes });
+    return res.json({ ...sig });
   } catch (err) {
     return res.status(400).json({ error: err.message });
   }
@@ -100,15 +89,6 @@ router.post('/admin', authenticateToken, requireRole(['owner', 'manager']), asyn
     const expectedPrefix = `https://res.cloudinary.com/${cloudConfig.cloud_name}/`;
     if (typeof image_url !== 'string' || !image_url.startsWith(expectedPrefix) || !public_id || typeof public_id !== 'string') {
       return res.status(400).json({ error: 'Invalid Cloudinary media reference.' });
-    }
-    const maxBytes = media_type === 'video' ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES;
-    if (bytes !== undefined && (!Number.isFinite(Number(bytes)) || Number(bytes) <= 0 || Number(bytes) > maxBytes)) {
-      await deleteMedia(public_id, media_type).catch(() => {});
-      return res.status(400).json({
-        error: media_type === 'video'
-          ? 'Video exceeds the 100 MB maximum limit.'
-          : 'Image exceeds the 15 MB maximum limit.'
-      });
     }
     const result = await db.prepare(`
       INSERT INTO gallery_photos (title, category, image_url, media_type, public_id)

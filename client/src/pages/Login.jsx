@@ -4,6 +4,7 @@ import { Eye, EyeOff, Lock, Mail, User } from 'lucide-react';
 import { PageHeader } from '../components/PageHeader';
 import { useAuth } from '../context/AuthContext';
 import { apiRequest } from '../api';
+import { BrandLogo } from '../components/BrandLogo';
 
 export const Login = () => {
   const { saveLogin } = useAuth();
@@ -96,6 +97,10 @@ export const Login = () => {
       />
       <section className="max-w-md mx-auto px-4 py-12 sm:py-16">
         <div className="bg-white border border-gold-300/40 rounded-3xl p-6 sm:p-8 shadow-xl space-y-6">
+          <div className="flex flex-col items-center gap-2 text-center">
+            <BrandLogo size="lg" />
+            <p className="text-[11px] font-bold uppercase tracking-widest text-gold-700">Anmol VideoGraphy</p>
+          </div>
           {/* Role Switcher */}
           <div className="grid grid-cols-2 bg-ivory-100 p-1 rounded-full border border-gold-300/30">
             <button
