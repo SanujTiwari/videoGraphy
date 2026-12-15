@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { apiRequest } from '../api';
 import { subscribeLiveSync } from '../utils/liveSync';
 import { BookOpen, Calendar, ExternalLink, Images, X, ChevronLeft, ChevronRight } from 'lucide-react';
@@ -14,7 +15,6 @@ export const AlbumsSection = ({ compactHeading = false }) => {
     try {
       const d = await apiRequest(`/albums?t=${Date.now()}`, {
         cache: 'no-store',
-        headers: { 'Cache-Control': 'no-cache' },
       });
       setAlbums(Array.isArray(d?.albums) ? d.albums : []);
       setError('');
@@ -46,7 +46,7 @@ export const AlbumsSection = ({ compactHeading = false }) => {
 
   return (
     <>
-      <section id="albums" className="scroll-animate max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10 scroll-mt-24">
+      <section id="albums" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10 scroll-mt-24">
         <div className="text-center max-w-2xl mx-auto space-y-3">
           <span className="text-xs font-bold uppercase tracking-widest text-gold-600 gold-gradient-text">
             Editorial Collections
@@ -193,9 +193,18 @@ export const AlbumsSection = ({ compactHeading = false }) => {
       </section>
 
       {/* Album Gallery Viewer Modal */}
-      {activeAlbum && (
-        <div className="fixed inset-0 z-50 bg-charcoal-900/90 backdrop-blur-md overflow-y-auto p-4 sm:p-8">
-          <div className="max-w-6xl mx-auto bg-white rounded-3xl border border-gold-300/40 shadow-2xl overflow-hidden">
+      {activeAlbum && typeof document !== 'undefined' && createPortal(
+        <div
+          className="fixed inset-0 z-50 bg-charcoal-900/90 backdrop-blur-md overflow-y-auto p-4 sm:p-8 flex items-start sm:items-center justify-center"
+          onClick={() => {
+            setActiveAlbum(null);
+            setLightboxIndex(null);
+          }}
+        >
+          <div
+            className="max-w-6xl w-full my-auto bg-white rounded-3xl border border-gold-300/40 shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="p-5 sm:p-6 border-b border-gold-200/60 flex flex-wrap items-center justify-between gap-4">
               <div>
                 <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-widest text-gold-600">
@@ -255,12 +264,16 @@ export const AlbumsSection = ({ compactHeading = false }) => {
               ))}
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* Fullscreen Image Lightbox with Prev / Next */}
-      {currentLightboxImage && (
-        <div className="fixed inset-0 z-[60] bg-black/95 flex items-center justify-center p-4">
+      {currentLightboxImage && typeof document !== 'undefined' && createPortal(
+        <div
+          className="fixed inset-0 z-[60] bg-black/95 flex items-center justify-center p-4"
+          onClick={() => setLightboxIndex(null)}
+        >
           <button
             type="button"
             onClick={() => setLightboxIndex(null)}
@@ -274,9 +287,10 @@ export const AlbumsSection = ({ compactHeading = false }) => {
             <>
               <button
                 type="button"
-                onClick={() =>
-                  setLightboxIndex((i) => (i - 1 + activeAlbum.images.length) % activeAlbum.images.length)
-                }
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setLightboxIndex((i) => (i - 1 + activeAlbum.images.length) % activeAlbum.images.length);
+                }}
                 className="absolute left-3 sm:left-6 p-3 rounded-full bg-white/10 text-white hover:bg-white/20"
                 aria-label="Previous image"
               >
@@ -284,7 +298,10 @@ export const AlbumsSection = ({ compactHeading = false }) => {
               </button>
               <button
                 type="button"
-                onClick={() => setLightboxIndex((i) => (i + 1) % activeAlbum.images.length)}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setLightboxIndex((i) => (i + 1) % activeAlbum.images.length);
+                }}
                 className="absolute right-3 sm:right-6 p-3 rounded-full bg-white/10 text-white hover:bg-white/20"
                 aria-label="Next image"
               >
@@ -293,7 +310,7 @@ export const AlbumsSection = ({ compactHeading = false }) => {
             </>
           )}
 
-          <div className="max-w-5xl w-full flex flex-col items-center gap-3">
+          <div className="max-w-5xl w-full flex flex-col items-center gap-3" onClick={(e) => e.stopPropagation()}>
             <img
               src={currentLightboxImage.image_url}
               alt={currentLightboxImage.caption || activeAlbum.title}
@@ -306,7 +323,8 @@ export const AlbumsSection = ({ compactHeading = false }) => {
               </p>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </>
   );

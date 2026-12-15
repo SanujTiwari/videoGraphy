@@ -21,7 +21,6 @@ export const HeroSlider = () => {
     try {
       const data = await apiRequest(`/slider?t=${Date.now()}`, {
         cache: 'no-store',
-        headers: { 'Cache-Control': 'no-cache' },
       });
       const nextSlides = Array.isArray(data?.slides) ? data.slides : [];
       setSlides(nextSlides);

@@ -25,7 +25,6 @@ export const FeedbackSection = () => {
     try {
       const data = await apiRequest(`/reviews?t=${Date.now()}`, {
         cache: 'no-store',
-        headers: { 'Cache-Control': 'no-cache' },
       });
       setReviews(Array.isArray(data?.reviews) ? data.reviews : []);
       setPageIndex(0);
