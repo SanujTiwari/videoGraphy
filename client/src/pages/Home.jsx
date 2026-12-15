@@ -22,8 +22,11 @@ export const Home = () => {
     apiRequest('/packages').then((d) => setPackages(d.packages || [])).catch(() => { });
     apiRequest('/services').then((d) => setServices(d.services || [])).catch(() => { });
     apiRequest('/reviews').then((d) => setReviews(d.reviews || [])).catch(() => { });
-    apiRequest('/gallery').then((d) => setPortfolio((d.photos || []).filter((p) => p.media_type !== 'video').slice(0, 4).map((p) => ({
-      id: p.id, title: p.title, category: p.category, media_type: 'photo',
+    apiRequest('/gallery').then((d) => setPortfolio((d.photos || []).slice(0, 4).map((p) => ({
+      id: p.id,
+      title: p.title,
+      category: p.category,
+      media_type: p.media_type === 'video' ? 'video' : 'photo',
       url: p.image_url?.startsWith('http') ? p.image_url : SERVER_URL + p.image_url,
     })))).catch((err) => console.error('Could not load portfolio:', err.message));
   }, []);
@@ -93,7 +96,7 @@ export const Home = () => {
         <div className="text-center max-w-2xl mx-auto space-y-3 mb-12">
           <span className="text-xs font-bold uppercase tracking-widest text-gold-600 gold-gradient-text">Visual Masterpieces</span>
           <h2 className="font-serif text-3xl sm:text-4xl font-bold text-charcoal-900">Featured Wedding Portfolio</h2>
-          <p className="text-xs sm:text-sm text-charcoal-600">Click any photograph to view high-resolution details.</p>
+          <p className="text-xs sm:text-sm text-charcoal-600">Click any photograph or film to view in full quality.</p>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
@@ -103,17 +106,34 @@ export const Home = () => {
               onClick={() => setActiveLightboxItem(item)}
               className="group cursor-pointer relative h-80 rounded-3xl overflow-hidden shadow-md hover:shadow-2xl transition-all duration-500"
             >
-              <img
-                src={item.url}
-                alt={item.title}
-                className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-700"
-              />
+              {item.media_type === 'video' ? (
+                <video
+                  src={item.url}
+                  muted
+                  playsInline
+                  preload="metadata"
+                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
+                />
+              ) : (
+                <img
+                  src={item.url}
+                  alt={item.title}
+                  className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-700"
+                />
+              )}
               <div className="absolute inset-0 bg-gradient-to-t from-charcoal-900/90 via-charcoal-900/30 to-transparent opacity-80 group-hover:opacity-95 transition-opacity"></div>
 
               <div className="absolute inset-0 p-6 flex flex-col justify-between text-white">
-                <span className="text-[10px] font-bold uppercase tracking-widest gold-gradient-bg px-3 py-1 rounded-full w-max shadow-md">
-                  {item.category}
-                </span>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-bold uppercase tracking-widest gold-gradient-bg px-3 py-1 rounded-full w-max shadow-md">
+                    {item.category}
+                  </span>
+                  {item.media_type === 'video' && (
+                    <span className="w-9 h-9 rounded-full bg-white/20 backdrop-blur-md border border-white/30 flex items-center justify-center">
+                      <Play className="w-4 h-4 fill-white text-white" />
+                    </span>
+                  )}
+                </div>
                 <div>
                   <h4 className="font-serif text-lg font-bold group-hover:text-gold-300 transition-colors">{item.title}</h4>
                   <p className="text-xs opacity-80 mt-1 line-clamp-2">{item.description}</p>
@@ -137,7 +157,7 @@ export const Home = () => {
       </section>
 
       {/* FEATURED WEDDING ALBUMS (BELOW PORTFOLIO) */}
-      <AlbumsSection compactHeading />
+      <AlbumsSection compactHeading limit={4} />
 
       {/* POPULAR PACKAGES SHOWCASE */}
       <section id="packages" className="scroll-animate max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">

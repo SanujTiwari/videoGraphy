@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { apiRequest } from '../api';
 import { subscribeLiveSync } from '../utils/liveSync';
 import { AlbumBookViewer } from './AlbumBookViewer';
-import { BookOpen, Calendar, ExternalLink, Images } from 'lucide-react';
+import { ArrowRight, BookOpen, Calendar, ExternalLink, Images } from 'lucide-react';
 
-export const AlbumsSection = ({ compactHeading = false }) => {
+export const AlbumsSection = ({ compactHeading = false, limit = null }) => {
   const [albums, setAlbums] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -45,10 +46,10 @@ export const AlbumsSection = ({ compactHeading = false }) => {
         </div>
 
         {loading && (
-          <div className="columns-1 sm:columns-2 lg:columns-3 gap-6 space-y-6">
+          <div className={`grid grid-cols-1 sm:grid-cols-2 ${limit === 4 ? 'lg:grid-cols-4' : 'lg:grid-cols-3'} gap-6`}>
             {[1, 2, 3].map((n) => (
-              <div key={n} className="break-inside-avoid rounded-3xl border border-gold-200/60 bg-white overflow-hidden animate-pulse">
-                <div className={n === 2 ? 'h-80 bg-gold-100/60' : 'h-60 bg-gold-100/60'} />
+              <div key={n} className="rounded-3xl border border-gold-200/60 bg-white overflow-hidden animate-pulse">
+                <div className="h-64 bg-gold-100/60" />
                 <div className="p-6 space-y-3">
                   <div className="h-5 bg-gold-100 rounded w-2/3" />
                   <div className="h-3 bg-gold-100/70 rounded w-full" />
@@ -73,12 +74,11 @@ export const AlbumsSection = ({ compactHeading = false }) => {
         )}
 
         {!loading && albums.length > 0 && (
-          <div className="columns-1 sm:columns-2 lg:columns-3 gap-6 space-y-6">
-            {albums.map((album, idx) => {
+          <>
+          <div className={`grid grid-cols-1 sm:grid-cols-2 ${limit === 4 ? 'lg:grid-cols-4' : 'lg:grid-cols-3'} gap-6`}>
+            {(limit ? albums.slice(0, limit) : albums).map((album) => {
               const cover = album.cover_image_url || album.images?.[0]?.image_url;
               const hasImages = (album.images?.length || 0) > 0;
-              const staggerHeights = ['aspect-[4/5]', 'aspect-[4/3]', 'aspect-[3/4]'];
-              const aspectClass = staggerHeights[idx % staggerHeights.length];
 
               return (
                 <article
@@ -90,9 +90,9 @@ export const AlbumsSection = ({ compactHeading = false }) => {
                       window.open(album.external_url, '_blank', 'noopener,noreferrer');
                     }
                   }}
-                  className="break-inside-avoid group cursor-pointer bg-white rounded-3xl border border-gold-300/40 overflow-hidden shadow-sm hover:shadow-2xl transition-all duration-500"
+                  className="group cursor-pointer bg-white rounded-3xl border border-gold-300/40 overflow-hidden shadow-sm hover:shadow-2xl transition-all duration-500 flex flex-col justify-between"
                 >
-                  <div className={`relative ${aspectClass} bg-charcoal-900 overflow-hidden`}>
+                  <div className="relative h-72 bg-charcoal-900 overflow-hidden">
                     {cover ? (
                       <img
                         src={cover}
@@ -170,6 +170,18 @@ export const AlbumsSection = ({ compactHeading = false }) => {
               );
             })}
           </div>
+          {limit && (
+            <div className="mt-8 text-center">
+              <Link
+                to="/albums"
+                className="inline-flex items-center gap-2 px-8 py-3.5 rounded-full border border-gold-400 text-charcoal-900 hover:text-white hover:gold-gradient-bg font-semibold text-xs tracking-wider uppercase transition-all shadow-sm"
+              >
+                <span>Explore More Albums</span>
+                <ArrowRight className="w-4 h-4" />
+              </Link>
+            </div>
+          )}
+          </>
         )}
       </section>
 
