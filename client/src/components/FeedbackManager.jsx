@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { apiRequest } from '../api';
 import { notifyLiveSync } from '../utils/liveSync';
-import { Star, Check, XCircle, EyeOff, Trash2, Award, MessageSquare } from 'lucide-react';
+import { Star, Check, XCircle, EyeOff, Trash2, Award, MessageSquare, Edit2 } from 'lucide-react';
 
 const box = 'bg-white border border-gold-300/40 rounded-3xl p-6 shadow-sm space-y-5';
 
@@ -12,6 +12,7 @@ export const FeedbackManager = () => {
   const [page, setPage] = useState(1);
   const [error, setError] = useState('');
   const [replyDrafts, setReplyDrafts] = useState({});
+  const [editingReview, setEditingReview] = useState(null);
   const pageSize = 20;
 
   const load = async (targetPage = page) => {
@@ -170,6 +171,13 @@ export const FeedbackManager = () => {
                 </button>
                 <button
                   type="button"
+                  onClick={() => setEditingReview({ ...rev })}
+                  className="px-3 py-1 rounded-lg border border-gold-300 text-charcoal-800 hover:bg-gold-50 text-xs font-semibold flex items-center gap-1"
+                >
+                  <Edit2 className="w-3.5 h-3.5 text-gold-600" /> Edit
+                </button>
+                <button
+                  type="button"
                   onClick={() => deleteReview(rev.id, rev.customer_name)}
                   className="p-1.5 rounded-lg border border-red-200 text-red-600 hover:bg-red-50"
                   title="Delete Review"
@@ -179,9 +187,59 @@ export const FeedbackManager = () => {
               </div>
             </div>
 
-            <p className="text-xs text-charcoal-700 leading-relaxed bg-gold-50/30 p-3 rounded-xl border border-gold-100">
-              "{rev.comment}"
-            </p>
+            {editingReview?.id === rev.id ? (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  await updateReview(rev.id, {
+                    customer_name: editingReview.customer_name,
+                    event_type: editingReview.event_type,
+                    rating: Number(editingReview.rating),
+                    comment: editingReview.comment,
+                  });
+                  setEditingReview(null);
+                }}
+                className="p-3 rounded-xl bg-gold-50/50 border border-gold-200 space-y-2"
+              >
+                <div className="grid sm:grid-cols-3 gap-2">
+                  <input
+                    required
+                    className="rounded-lg border border-gold-300 bg-white px-2.5 py-1.5 text-xs"
+                    value={editingReview.customer_name}
+                    onChange={(e) => setEditingReview({ ...editingReview, customer_name: e.target.value })}
+                    placeholder="Client Name"
+                  />
+                  <input
+                    className="rounded-lg border border-gold-300 bg-white px-2.5 py-1.5 text-xs"
+                    value={editingReview.event_type || ''}
+                    onChange={(e) => setEditingReview({ ...editingReview, event_type: e.target.value })}
+                    placeholder="Event Type"
+                  />
+                  <select
+                    className="rounded-lg border border-gold-300 bg-white px-2.5 py-1.5 text-xs"
+                    value={editingReview.rating}
+                    onChange={(e) => setEditingReview({ ...editingReview, rating: Number(e.target.value) })}
+                  >
+                    {[5, 4, 3, 2, 1].map((r) => <option key={r} value={r}>{r} Stars</option>)}
+                  </select>
+                </div>
+                <textarea
+                  required
+                  rows={2}
+                  className="w-full rounded-lg border border-gold-300 bg-white px-2.5 py-1.5 text-xs"
+                  value={editingReview.comment}
+                  onChange={(e) => setEditingReview({ ...editingReview, comment: e.target.value })}
+                />
+                <div className="flex gap-2">
+                  <button type="submit" className="px-4 py-1.5 rounded-lg gold-gradient-bg text-white text-xs font-semibold">Save Changes</button>
+                  <button type="button" onClick={() => setEditingReview(null)} className="px-4 py-1.5 rounded-lg border border-gold-300 text-xs font-semibold">Cancel</button>
+                </div>
+              </form>
+            ) : (
+              <p className="text-xs text-charcoal-700 leading-relaxed bg-gold-50/30 p-3 rounded-xl border border-gold-100">
+                "{rev.comment}"
+              </p>
+            )}
 
             <div className="flex flex-wrap gap-2 items-center">
               <input

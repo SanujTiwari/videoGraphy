@@ -3,6 +3,7 @@ import { apiRequest, SERVER_URL } from '../api';
 import { useAuth } from '../context/AuthContext';
 import { Cloud, Upload, Trash2, Video, Image, RefreshCw } from 'lucide-react';
 import { uploadToCloudinarySigned, MAX_VIDEO_BYTES, MAX_IMAGE_BYTES } from '../utils/cloudinaryUpload';
+import { notifyLiveSync } from '../utils/liveSync';
 
 // Admin tools used by AdminDashboard: chart, rates, photos, availability, settings.
 const money = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
@@ -101,6 +102,7 @@ export const PackageRates = () => {
 export const Photos = () => {
     const [photos, setPhotos] = useState([]);
     const [title, setTitle] = useState('');
+    const [description, setDescription] = useState('');
     const [category, setCategory] = useState('Wedding');
     const [mediaType, setMediaType] = useState('image'); // 'image' | 'video'
     const [file, setFile] = useState(null);
@@ -111,9 +113,10 @@ export const Photos = () => {
     const [busy, setBusy] = useState(false);
     const [uploadProgress, setUploadProgress] = useState(0);
     const [replacingId, setReplacingId] = useState(null);
+    const [editingItem, setEditingItem] = useState(null);
 
     const load = () => {
-        apiRequest('/gallery').then((d) => setPhotos(d.photos || [])).catch(() => {});
+        apiRequest('/gallery/admin/all').then((d) => setPhotos(d.photos || [])).catch(() => {});
         apiRequest('/gallery/storage-status').then(setStorageStatus).catch(() => {});
     };
 
@@ -165,6 +168,7 @@ export const Photos = () => {
                     body: JSON.stringify({
                         title,
                         category,
+                        description,
                         media_type: uploaded.media_type,
                         image_url: uploaded.image_url,
                         public_id: uploaded.public_id,
@@ -172,11 +176,13 @@ export const Photos = () => {
                     })
                 });
                 setTitle('');
+                setDescription('');
                 setFile(null);
                 setPreviewUrl(null);
                 setUploadProgress(0);
                 e.target.reset();
-                setMessage(res.message || 'Media uploaded successfully.');
+                setMessage(res.message || 'Added to Gallery.');
+                notifyLiveSync('gallery:updated');
                 load();
             } catch (err) {
                 if (uploaded?.public_id) {
@@ -205,15 +211,18 @@ export const Photos = () => {
                     body: JSON.stringify({
                         title,
                         category,
+                        description,
                         media_type: mediaType,
                         image_data: reader.result
                     })
                 });
                 setTitle('');
+                setDescription('');
                 setFile(null);
                 setPreviewUrl(null);
                 e.target.reset();
-                setMessage(res.message || 'Media uploaded successfully.');
+                setMessage(res.message || 'Added to Gallery.');
+                notifyLiveSync('gallery:updated');
                 load();
             } catch (err) {
                 setMessage(err.message || 'Upload failed.');
@@ -253,6 +262,7 @@ export const Photos = () => {
                 }),
             });
             setMessage(`Replaced "${item.title}" successfully.`);
+            notifyLiveSync('gallery:updated');
             load();
         } catch (err) {
             if (uploaded?.public_id) {
@@ -268,10 +278,45 @@ export const Photos = () => {
         }
     };
 
+    const toggleGalleryVisibility = async (item) => {
+        try {
+            await apiRequest(`/gallery/admin/${item.id}`, {
+                method: 'PATCH',
+                body: JSON.stringify({ is_active: item.is_active === 0 ? 1 : 0 }),
+            });
+            notifyLiveSync('gallery:updated');
+            load();
+        } catch (err) {
+            setMessage(err.message || 'Could not update visibility.');
+        }
+    };
+
+    const saveGalleryEdit = async (e) => {
+        e.preventDefault();
+        if (!editingItem) return;
+        try {
+            await apiRequest(`/gallery/admin/${editingItem.id}`, {
+                method: 'PATCH',
+                body: JSON.stringify({
+                    title: editingItem.title,
+                    category: editingItem.category,
+                    description: editingItem.description || '',
+                }),
+            });
+            setEditingItem(null);
+            setMessage('Gallery item updated.');
+            notifyLiveSync('gallery:updated');
+            load();
+        } catch (err) {
+            setMessage(err.message || 'Could not update item.');
+        }
+    };
+
     const remove = async (id, itemTitle) => {
-        if (!window.confirm(`Are you sure you want to delete "${itemTitle}"? This will permanently remove it from storage.`)) return;
+        if (!window.confirm(`Are you sure you want to delete "${itemTitle}"? This will permanently remove it.`)) return;
         try {
             await apiRequest(`/gallery/admin/${id}`, { method: 'DELETE' });
+            notifyLiveSync('gallery:updated');
             load();
         } catch (err) {
             alert(err.message || 'Failed to delete');
@@ -292,7 +337,7 @@ export const Photos = () => {
             <form onSubmit={upload} className={`${box} space-y-4`}>
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gold-200/60 pb-3">
                     <h3 className="font-serif text-lg font-bold text-charcoal-900 flex items-center gap-2">
-                        <Upload className="w-4 h-4 text-gold-600" /> Upload New Photo or Video
+                        <Upload className="w-4 h-4 text-gold-600" /> Add Photos or Videos
                     </h3>
                     <div className="flex items-center gap-2 text-xs">
                         <label className="font-semibold text-charcoal-700">Type:</label>
@@ -352,6 +397,15 @@ export const Photos = () => {
                             onChange={handleFileChange}
                         />
                     </div>
+                    <div className="sm:col-span-2 lg:col-span-4">
+                        <label className="text-xs font-semibold text-charcoal-700 block mb-1">Caption / Description (Optional)</label>
+                        <input
+                            className={input}
+                            placeholder="Short story or details about this photo or video"
+                            value={description}
+                            onChange={(e) => setDescription(e.target.value)}
+                        />
+                    </div>
                 </div>
 
                 {/* File Preview */}
@@ -381,7 +435,7 @@ export const Photos = () => {
 
                 <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
                     <button disabled={busy} className={button}>
-                        {busy ? 'Uploading to Storage...' : mediaType === 'video' ? 'Upload Video' : 'Upload Photo'}
+                        {busy ? 'Uploading...' : mediaType === 'video' ? 'Add Video' : 'Add Photo'}
                     </button>
                     {message && (
                         <p className={`text-xs font-semibold ${message.toLowerCase().includes('failed') || message.toLowerCase().includes('error') ? 'text-red-600' : 'text-emerald-700'}`}>
@@ -410,9 +464,41 @@ export const Photos = () => {
                     ))}
                 </div>
                 <span className="text-xs text-charcoal-500 font-medium">
-                    {filteredPhotos.length} media items
+                    {filteredPhotos.length} Gallery items
                 </span>
             </div>
+
+            {editingItem && (
+                <form onSubmit={saveGalleryEdit} className={`${box} space-y-3 border-gold-400`}>
+                    <div className="flex items-center justify-between">
+                        <h4 className="font-serif font-bold text-base text-charcoal-900">Edit Gallery Item</h4>
+                        <button type="button" onClick={() => setEditingItem(null)} className="text-xs text-charcoal-500 hover:underline">Cancel</button>
+                    </div>
+                    <div className="grid sm:grid-cols-2 gap-3">
+                        <input
+                            required
+                            className={input}
+                            value={editingItem.title}
+                            onChange={(e) => setEditingItem({ ...editingItem, title: e.target.value })}
+                            placeholder="Title"
+                        />
+                        <select
+                            className={input}
+                            value={editingItem.category || 'Wedding'}
+                            onChange={(e) => setEditingItem({ ...editingItem, category: e.target.value })}
+                        >
+                            {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+                        </select>
+                        <input
+                            className={`${input} sm:col-span-2`}
+                            value={editingItem.description || ''}
+                            onChange={(e) => setEditingItem({ ...editingItem, description: e.target.value })}
+                            placeholder="Caption / Description"
+                        />
+                    </div>
+                    <button type="submit" className={button}>Save Changes</button>
+                </form>
+            )}
 
             {/* Media Grid */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
@@ -437,11 +523,31 @@ export const Photos = () => {
                             <div className="p-3.5 flex items-center justify-between gap-2 border-t border-gold-100">
                                 <div className="min-w-0">
                                     <p className="text-xs font-bold text-charcoal-900 truncate">{p.title}</p>
-                                    <p className="text-[10px] text-charcoal-400">{isVideo ? 'Video Clip' : 'High-Res Photo'}</p>
+                                    <p className="text-[10px] text-charcoal-400">
+                                        {isVideo ? 'Video' : 'Photo'} · {p.is_active === 0 ? 'Hidden' : 'Public'}
+                                    </p>
                                 </div>
                                 <div className="flex items-center gap-1 shrink-0">
+                                    <button
+                                        type="button"
+                                        onClick={() => toggleGalleryVisibility(p)}
+                                        className={`px-2 py-1 rounded-lg text-[10px] font-semibold border transition ${
+                                            p.is_active === 0
+                                                ? 'border-emerald-200 text-emerald-700 hover:bg-emerald-50'
+                                                : 'border-amber-200 text-amber-700 hover:bg-amber-50'
+                                        }`}
+                                    >
+                                        {p.is_active === 0 ? 'Make Public' : 'Hide'}
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setEditingItem({ ...p })}
+                                        className="px-2 py-1 rounded-lg border border-gold-200 text-charcoal-700 hover:bg-gold-50 text-[10px] font-semibold"
+                                    >
+                                        Edit
+                                    </button>
                                     <label
-                                        title="Replace media file"
+                                        title="Replace photo or video"
                                         className="p-1.5 rounded-lg text-charcoal-600 hover:bg-gold-50 hover:text-gold-700 transition cursor-pointer"
                                     >
                                         <RefreshCw className={`w-4 h-4 ${replacingId === p.id ? 'animate-spin text-gold-600' : ''}`} />
@@ -460,7 +566,7 @@ export const Photos = () => {
                                     <button
                                         type="button"
                                         onClick={() => remove(p.id, p.title)}
-                                        title="Delete from gallery and Cloudinary"
+                                        title="Delete Photo/Video"
                                         className="p-1.5 rounded-lg text-red-500 hover:bg-red-50 hover:text-red-700 transition"
                                     >
                                         <Trash2 className="w-4 h-4" />

@@ -1,13 +1,15 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { apiRequest } from '../api';
 import { subscribeLiveSync } from '../utils/liveSync';
-import { Star, Send, CheckCircle, ChevronLeft, ChevronRight, MessageSquareQuote } from 'lucide-react';
+import { Star, Send, CheckCircle, MessageSquareQuote, ArrowRight } from 'lucide-react';
 
-export const FeedbackSection = () => {
+const FEEDBACK_PAGE_SIZE = 6;
+
+export const FeedbackSection = ({ limit = null }) => {
   const [reviews, setReviews] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [pageIndex, setPageIndex] = useState(0);
-  const [isPaused, setIsPaused] = useState(false);
+  const [visibleCount, setVisibleCount] = useState(FEEDBACK_PAGE_SIZE);
   const [showForm, setShowForm] = useState(false);
 
   const [form, setForm] = useState({
@@ -27,7 +29,6 @@ export const FeedbackSection = () => {
         cache: 'no-store',
       });
       setReviews(Array.isArray(data?.reviews) ? data.reviews : []);
-      setPageIndex(0);
     } catch {
       // Keep existing reviews on transient network failure
     } finally {
@@ -40,24 +41,8 @@ export const FeedbackSection = () => {
     return subscribeLiveSync('reviews:updated', fetchReviews);
   }, [fetchReviews]);
 
-  const pageSize = 3;
-  const totalPages = Math.max(1, Math.ceil(reviews.length / pageSize));
-  const safePage = pageIndex % totalPages;
-  const visibleReviews = reviews.slice(safePage * pageSize, safePage * pageSize + pageSize);
-
-  useEffect(() => {
-    if (totalPages <= 1 || isPaused) return;
-    const prefersReduced =
-      typeof window !== 'undefined' &&
-      window.matchMedia &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (prefersReduced) return;
-
-    const timer = setInterval(() => {
-      setPageIndex((p) => (p + 1) % totalPages);
-    }, 5500);
-    return () => clearInterval(timer);
-  }, [totalPages, isPaused]);
+  const displayedReviews = limit ? reviews.slice(0, limit) : reviews.slice(0, visibleCount);
+  const hasMore = !limit && visibleCount < reviews.length;
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -96,8 +81,6 @@ export const FeedbackSection = () => {
     <section
       id="reviews"
       className="scroll-animate max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10"
-      onMouseEnter={() => setIsPaused(true)}
-      onMouseLeave={() => setIsPaused(false)}
     >
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div className="space-y-2 max-w-2xl">
@@ -105,7 +88,7 @@ export const FeedbackSection = () => {
             Happy Couples &amp; Clients
           </span>
           <h2 className="font-serif text-3xl sm:text-4xl font-bold text-charcoal-900">
-            Client Feedback &amp; Reviews
+            Client Feedback
           </h2>
           <p className="text-xs sm:text-sm text-charcoal-600">
             Real stories from couples and families who trusted Anmol VideoGraphy with their memories.
@@ -113,34 +96,13 @@ export const FeedbackSection = () => {
         </div>
 
         <div className="flex items-center gap-3">
-          {totalPages > 1 && (
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => setPageIndex((p) => (p - 1 + totalPages) % totalPages)}
-                className="p-2 rounded-full border border-gold-300 bg-white text-charcoal-800 hover:bg-gold-50 transition"
-                aria-label="Previous reviews"
-              >
-                <ChevronLeft className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setPageIndex((p) => (p + 1) % totalPages)}
-                className="p-2 rounded-full border border-gold-300 bg-white text-charcoal-800 hover:bg-gold-50 transition"
-                aria-label="Next reviews"
-              >
-                <ChevronRight className="w-4 h-4" />
-              </button>
-            </div>
-          )}
-
           <button
             type="button"
             onClick={() => setShowForm((s) => !s)}
             className="gold-gradient-bg text-white px-5 py-2.5 rounded-full text-xs font-bold shadow-sm hover:opacity-95 transition flex items-center gap-1.5"
           >
             <MessageSquareQuote className="w-4 h-4" />
-            {showForm ? 'Close Review Form' : 'Write a Review'}
+            {showForm ? 'Close Form' : 'Send Feedback'}
           </button>
         </div>
       </div>
@@ -243,15 +205,15 @@ export const FeedbackSection = () => {
             type="submit"
             className="gold-gradient-bg text-white px-6 py-2.5 rounded-full text-xs font-bold flex items-center gap-1.5 disabled:opacity-60"
           >
-            <Send className="w-3.5 h-3.5" /> {submitting ? 'Submitting...' : 'Submit Review'}
+            <Send className="w-3.5 h-3.5" /> {submitting ? 'Sending...' : 'Send Feedback'}
           </button>
         </form>
       )}
 
-      {/* Published Reviews Carousel Grid */}
+      {/* Published Feedback */}
       {loading ? (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          {[1, 2, 3].map((n) => (
+        <div className={limit === 1 ? 'max-w-md mx-auto' : 'grid grid-cols-1 md:grid-cols-3 gap-6'}>
+          {(limit === 1 ? [1] : [1, 2, 3]).map((n) => (
             <div key={n} className="bg-white p-6 rounded-3xl border border-gold-200 animate-pulse space-y-3">
               <div className="h-4 bg-gold-100 rounded w-24" />
               <div className="h-16 bg-gold-100/70 rounded w-full" />
@@ -261,15 +223,15 @@ export const FeedbackSection = () => {
         </div>
       ) : reviews.length === 0 ? (
         <div className="bg-white p-8 rounded-3xl border border-gold-300/40 text-center text-xs text-charcoal-500">
-          No published reviews yet. Be the first couple to share your experience!
+          No feedback published yet. Be the first to share your experience!
         </div>
       ) : (
-        <div className="space-y-4">
-          <div key={safePage} className="grid grid-cols-1 md:grid-cols-3 gap-6 page-transition-enter">
-            {visibleReviews.map((rev) => (
+        <div className="space-y-8">
+          <div className={limit === 1 ? 'max-w-md mx-auto' : 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6'}>
+            {displayedReviews.map((rev) => (
               <div
                 key={rev.id}
-                className="bg-white p-6 rounded-3xl border border-gold-300/40 shadow-sm hover:shadow-md transition flex flex-col justify-between space-y-4"
+                className="bg-white p-6 sm:p-8 rounded-3xl border border-gold-300/40 shadow-sm hover:shadow-md transition flex flex-col justify-between space-y-4"
               >
                 <div className="space-y-3">
                   <div className="flex items-center justify-between gap-2">
@@ -278,9 +240,9 @@ export const FeedbackSection = () => {
                         <Star key={i} className="w-4 h-4 fill-amber-400" />
                       ))}
                     </div>
-                    {rev.created_at && (
+                    {(rev.approved_at || rev.created_at) && (
                       <span className="text-[10px] text-charcoal-400">
-                        {String(rev.created_at).slice(0, 10)}
+                        {String(rev.approved_at || rev.created_at).slice(0, 10)}
                       </span>
                     )}
                   </div>
@@ -288,7 +250,7 @@ export const FeedbackSection = () => {
                   {rev.title && rev.title !== 'Client Experience' && (
                     <h4 className="font-serif font-bold text-base text-charcoal-900">"{rev.title}"</h4>
                   )}
-                  <p className="text-xs text-charcoal-600 leading-relaxed">"{rev.comment}"</p>
+                  <p className="text-sm text-charcoal-600 leading-relaxed">"{rev.comment}"</p>
 
                   {rev.reply && (
                     <div className="p-2.5 rounded-xl bg-gold-50/70 border border-gold-200/70 text-[11px] text-charcoal-700">
@@ -306,19 +268,27 @@ export const FeedbackSection = () => {
             ))}
           </div>
 
-          {totalPages > 1 && (
-            <div className="flex justify-center gap-1.5 pt-1">
-              {Array.from({ length: totalPages }).map((_, idx) => (
-                <button
-                  key={idx}
-                  type="button"
-                  onClick={() => setPageIndex(idx)}
-                  aria-label={`Review page ${idx + 1}`}
-                  className={`h-1.5 rounded-full transition-all ${
-                    idx === safePage ? 'w-6 bg-gold-500' : 'w-2 bg-gold-200 hover:bg-gold-300'
-                  }`}
-                />
-              ))}
+          {limit && (
+            <div className="text-center">
+              <Link
+                to="/feedback"
+                className="inline-flex items-center gap-2 px-8 py-3.5 rounded-full border border-gold-400 text-charcoal-900 hover:text-white hover:gold-gradient-bg font-semibold text-xs tracking-wider uppercase transition-all shadow-sm"
+              >
+                <span>View More</span>
+                <ArrowRight className="w-4 h-4" />
+              </Link>
+            </div>
+          )}
+
+          {hasMore && (
+            <div className="text-center">
+              <button
+                type="button"
+                onClick={() => setVisibleCount((n) => n + FEEDBACK_PAGE_SIZE)}
+                className="px-8 py-3 rounded-full border border-gold-400 text-charcoal-900 hover:text-white hover:gold-gradient-bg font-semibold text-xs tracking-wider uppercase transition-all shadow-sm"
+              >
+                Load More
+              </button>
             </div>
           )}
         </div>

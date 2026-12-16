@@ -11,6 +11,20 @@ import { FeedbackManager } from '../components/FeedbackManager';
 import { SocialMediaManager } from '../components/SocialMediaManager';
 const STATUSES = ['pending', 'under_review', 'awaiting_advance', 'confirmed', 'in_progress', 'editing', 'album_production', 'ready_for_delivery', 'completed', 'rejected', 'cancelled'];
 const TABS = ['overview', 'bookings', 'packages', 'photos', 'albums', 'slider', 'social', 'feedback', 'availability', 'notifications', 'inquiries', 'settings'];
+const TAB_LABELS = {
+    overview: 'Overview',
+    bookings: 'Bookings',
+    packages: 'Packages',
+    photos: 'Gallery',
+    albums: 'Albums',
+    slider: 'Hero Images',
+    social: 'Social Media Links',
+    feedback: 'Client Feedback',
+    availability: 'Availability',
+    notifications: 'Notifications',
+    inquiries: 'Inquiries',
+    settings: 'Website Details',
+};
 const money = (n) => `₹${Number(n || 0).toLocaleString()}`;
 const label = (s) => String(s).replace(/_/g, ' ');
 export const AdminDashboard = () => {
@@ -19,11 +33,11 @@ export const AdminDashboard = () => {
     return (<div className="max-w-7xl mx-auto px-4 py-10 space-y-6">
       <div>
         <h1 className="font-serif text-xl sm:text-2xl font-bold text-charcoal-900">Studio Admin</h1>
-        <p className="text-xs text-charcoal-500">Manage bookings, albums, hero slider, feedback, and availability.</p>
+        <p className="text-xs text-charcoal-500">Manage bookings, gallery, albums, client feedback, hero images, and website details.</p>
       </div>
       <div className="flex flex-wrap gap-2 border-b border-gold-300/40 pb-3">
-        {TABS.map((t) => (<button key={t} onClick={() => setParams({ tab: t })} className={`px-5 py-2 rounded-full text-sm font-semibold capitalize ${tab === t ? 'bg-charcoal-900 text-gold-300' : 'text-charcoal-700 hover:bg-gold-50'}`}>
-            {t}
+        {TABS.map((t) => (<button key={t} onClick={() => setParams({ tab: t })} className={`px-5 py-2 rounded-full text-sm font-semibold ${tab === t ? 'bg-charcoal-900 text-gold-300' : 'text-charcoal-700 hover:bg-gold-50'}`}>
+            {TAB_LABELS[t] || t}
           </button>))}
       </div>
       {tab === 'overview' && <Overview />}

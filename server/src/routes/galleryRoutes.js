@@ -5,7 +5,9 @@ const crypto = require("crypto");
 const { db } = require("../db/database");
 const { requireRole, authenticateToken } = require("../middleware/auth");
 const { isConfigured, getCloudinaryConfig, uploadMedia, createUploadSignature, deleteMedia } = require("../services/cloudinaryService");
+const { emitPublicEvent } = require("../services/notificationService");
 const router = Router();
+const NO_CACHE = 'no-store, no-cache, must-revalidate, proxy-revalidate';
 
 const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
 const MAX_VIDEO_BYTES = 100 * 1024 * 1024; // 100 MB video upload limit
@@ -22,9 +24,26 @@ const EXTENSIONS = {
   'video/quicktime': 'mov'
 };
 
-// GET /api/gallery - media uploaded by the admin (public)
+// GET /api/gallery - public active gallery items ordered newest published first
 router.get('/', async (_req, res) => {
-  const photos = await db.prepare('SELECT id, title, category, image_url, media_type, public_id, created_at FROM gallery_photos ORDER BY id DESC').all();
+  res.set('Cache-Control', NO_CACHE);
+  const photos = await db.prepare(
+    `SELECT id, title, category, description, image_url, media_type, public_id, is_active, display_order, published_at, created_at
+     FROM gallery_photos
+     WHERE is_active = 1
+     ORDER BY COALESCE(published_at, created_at) DESC, id DESC`
+  ).all();
+  return res.json({ photos });
+});
+
+// GET /api/gallery/admin/all - all gallery items (including hidden) for admin management
+router.get('/admin/all', authenticateToken, requireRole(['owner', 'manager']), async (_req, res) => {
+  res.set('Cache-Control', NO_CACHE);
+  const photos = await db.prepare(
+    `SELECT id, title, category, description, image_url, media_type, public_id, is_active, display_order, published_at, created_at
+     FROM gallery_photos
+     ORDER BY COALESCE(published_at, created_at) DESC, id DESC`
+  ).all();
   return res.json({ photos });
 });
 
@@ -71,7 +90,9 @@ router.post('/admin/cleanup', authenticateToken, requireRole(['owner', 'manager'
 
 // POST /api/gallery/admin - upload a photo or video (supports signed direct Cloudinary upload or base64 for small images)
 router.post('/admin', authenticateToken, requireRole(['owner', 'manager']), async (req, res) => {
-  const { title, category, image_data, image_url, public_id, bytes, media_type = 'image' } = req.body;
+  const { title, category, description, image_data, image_url, public_id, bytes, media_type = 'image', is_active = 1 } = req.body;
+  const activeFlag = is_active === 0 || is_active === false ? 0 : 1;
+  const cleanDescription = typeof description === 'string' ? description.trim().slice(0, 1000) : '';
 
   if (!title || (!image_data && !image_url)) {
     return res.status(400).json({ error: 'Title and media file are required' });
@@ -91,12 +112,13 @@ router.post('/admin', authenticateToken, requireRole(['owner', 'manager']), asyn
       return res.status(400).json({ error: 'Invalid Cloudinary media reference.' });
     }
     const result = await db.prepare(`
-      INSERT INTO gallery_photos (title, category, image_url, media_type, public_id)
-      VALUES (?, ?, ?, ?, ?)
-    `).run(title.trim(), category || 'Wedding', image_url, media_type, public_id);
+      INSERT INTO gallery_photos (title, category, description, image_url, media_type, public_id, is_active, published_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, CASE WHEN ? = 1 THEN to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS') ELSE NULL END)
+    `).run(title.trim(), category || 'Wedding', cleanDescription, image_url, media_type, public_id, activeFlag, activeFlag);
 
+    emitPublicEvent('gallery:updated', { action: 'created', id: Number(result.lastInsertRowid), ts: Date.now() });
     return res.status(201).json({
-      message: `${media_type === 'video' ? 'Video' : 'Photo'} uploaded to Cloudinary successfully!`,
+      message: `${media_type === 'video' ? 'Video' : 'Photo'} uploaded successfully!`,
       id: Number(result.lastInsertRowid),
       url: image_url,
       public_id,
@@ -134,16 +156,20 @@ router.post('/admin', authenticateToken, requireRole(['owner', 'manager']), asyn
       });
 
       const result = await db.prepare(`
-        INSERT INTO gallery_photos (title, category, image_url, media_type, public_id)
-        VALUES (?, ?, ?, ?, ?)
+        INSERT INTO gallery_photos (title, category, description, image_url, media_type, public_id, is_active, published_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, CASE WHEN ? = 1 THEN to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS') ELSE NULL END)
       `).run(
         title,
         category || 'Wedding',
+        cleanDescription,
         uploadResult.url,
         uploadResult.resource_type || media_type,
-        uploadResult.public_id
+        uploadResult.public_id,
+        activeFlag,
+        activeFlag
       );
 
+      emitPublicEvent('gallery:updated', { action: 'created', id: Number(result.lastInsertRowid), ts: Date.now() });
       return res.status(201).json({
         message: `${media_type === 'video' ? 'Video' : 'Photo'} uploaded to Cloudinary successfully!`,
         id: Number(result.lastInsertRowid),
@@ -169,10 +195,11 @@ router.post('/admin', authenticateToken, requireRole(['owner', 'manager']), asyn
   fs.writeFileSync(path.join(UPLOAD_DIR, fileName), buffer);
 
   const result = await db.prepare(`
-    INSERT INTO gallery_photos (title, category, image_url, media_type, public_id)
-    VALUES (?, ?, ?, ?, ?)
-  `).run(title, category || 'Wedding', `/uploads/${fileName}`, 'image', null);
+    INSERT INTO gallery_photos (title, category, description, image_url, media_type, public_id, is_active, published_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, CASE WHEN ? = 1 THEN to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS') ELSE NULL END)
+  `).run(title, category || 'Wedding', cleanDescription, `/uploads/${fileName}`, 'image', null, activeFlag, activeFlag);
 
+  emitPublicEvent('gallery:updated', { action: 'created', id: Number(result.lastInsertRowid), ts: Date.now() });
   return res.status(201).json({
     message: 'Photo uploaded to local storage (Configure Cloudinary in Settings for cloud backup & video support)',
     id: Number(result.lastInsertRowid),
@@ -187,7 +214,7 @@ router.patch('/admin/:id', authenticateToken, requireRole(['owner', 'manager']),
   const existing = await db.prepare('SELECT * FROM gallery_photos WHERE id = ?').get(id);
   if (!existing) return res.status(404).json({ error: 'Media not found' });
 
-  const { title, category, image_url, public_id, media_type, bytes } = req.body || {};
+  const { title, category, description, is_active, display_order, image_url, public_id, media_type, bytes } = req.body || {};
   let nextUrl = existing.image_url;
   let nextPublicId = existing.public_id;
   let nextType = existing.media_type || 'image';
@@ -216,10 +243,17 @@ router.patch('/admin/:id', authenticateToken, requireRole(['owner', 'manager']),
     nextType = resolvedType;
   }
 
+  const nextActive = is_active !== undefined ? (is_active === 0 || is_active === false ? 0 : 1) : (existing.is_active ?? 1);
+  const becamePublished = nextActive === 1 && (Number(existing.is_active) === 0 || !existing.published_at);
+
   await db.prepare(`
     UPDATE gallery_photos
     SET title = COALESCE(?, title),
         category = COALESCE(?, category),
+        description = COALESCE(?, description),
+        is_active = ?,
+        display_order = ?,
+        published_at = CASE WHEN ? = 1 THEN to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS') ELSE published_at END,
         image_url = ?,
         public_id = ?,
         media_type = ?
@@ -227,13 +261,18 @@ router.patch('/admin/:id', authenticateToken, requireRole(['owner', 'manager']),
   `).run(
     title ? String(title).trim() : null,
     category ? String(category).trim() : null,
+    description !== undefined ? String(description || '').trim().slice(0, 1000) : null,
+    nextActive,
+    display_order !== undefined && Number.isInteger(Number(display_order)) ? Number(display_order) : (existing.display_order || 0),
+    becamePublished ? 1 : 0,
     nextUrl,
     nextPublicId,
     nextType,
     existing.id
   );
 
-  return res.json({ message: 'Media updated successfully.', image_url: nextUrl, media_type: nextType });
+  emitPublicEvent('gallery:updated', { action: 'updated', id: existing.id, ts: Date.now() });
+  return res.json({ message: 'Gallery item updated successfully.', image_url: nextUrl, media_type: nextType, is_active: nextActive });
 });
 
 // DELETE /api/gallery/admin/:id - Delete media from Cloudinary and database
@@ -258,7 +297,8 @@ router.delete('/admin/:id', authenticateToken, requireRole(['owner', 'manager'])
   }
 
   await db.prepare('DELETE FROM gallery_photos WHERE id = ?').run(photo.id);
-  return res.json({ message: 'Media deleted successfully from gallery and storage.' });
+  emitPublicEvent('gallery:updated', { action: 'deleted', id: photo.id, ts: Date.now() });
+  return res.json({ message: 'Photo/Video deleted successfully.' });
 });
 
 module.exports = router;

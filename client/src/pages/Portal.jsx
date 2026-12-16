@@ -129,7 +129,7 @@ export const Portal = () => {
               <span>Explore Packages</span>
             </Link>
             <Link
-              to="/portfolio"
+              to="/gallery"
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full border border-gold-300 text-charcoal-800 hover:bg-gold-50 text-sm font-semibold transition-colors"
             >
               <Camera className="w-4 h-4 text-gold-600" />

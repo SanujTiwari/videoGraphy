@@ -25,7 +25,7 @@ const inputClass = 'rounded-xl border border-gold-300/60 bg-white px-3.5 py-2 te
 const labelClass = 'text-xs font-semibold text-charcoal-700 block mb-1';
 
 export const SocialMediaManager = () => {
-  const [subTab, setSubTab] = useState('footprints'); // 'profiles' | 'footprints' | 'comments'
+  const [subTab, setSubTab] = useState('profiles');
   const [links, setLinks] = useState([]);
   const [posts, setPosts] = useState([]);
   const [analytics, setAnalytics] = useState(null);
@@ -336,27 +336,10 @@ export const SocialMediaManager = () => {
 
   return (
     <div className="space-y-6">
-      {/* Sub-navigation */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-2">
-          {[
-            { id: 'footprints', label: 'Social Footprints Manager' },
-            { id: 'profiles', label: 'Footer Profile Links' },
-            { id: 'comments', label: `Comments (${comments.length})` },
-          ].map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setSubTab(t.id)}
-              className={`px-4 py-2 rounded-full text-xs font-bold border transition ${
-                subTab === t.id
-                  ? 'gold-gradient-bg text-white border-transparent'
-                  : 'bg-white text-charcoal-700 border-gold-300 hover:bg-gold-50'
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
+        <div>
+          <h3 className="font-serif text-xl font-bold text-charcoal-900">Social Media Links</h3>
+          <p className="text-xs text-charcoal-500">Manage Instagram, Facebook, YouTube, and other links shown in the website footer.</p>
         </div>
       </div>
 

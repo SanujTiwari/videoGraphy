@@ -39,11 +39,14 @@ async function attachAlbumImages(albums) {
   });
 }
 
-// GET /api/albums - Public active wedding albums
+// GET /api/albums - Public active wedding albums sorted by latest publication timestamp first
 router.get('/', async (_req, res) => {
   res.set('Cache-Control', NO_CACHE);
   const albums = await db.prepare(
-    'SELECT id, title, category, event_date, description, cover_image_url, external_url, is_active, display_order, created_at FROM albums WHERE is_active = 1 ORDER BY display_order ASC, id DESC'
+    `SELECT id, title, category, event_date, description, cover_image_url, external_url, is_active, display_order, published_at, created_at
+     FROM albums
+     WHERE is_active = 1
+     ORDER BY COALESCE(published_at, created_at) DESC, id DESC`
   ).all();
   const enriched = await attachAlbumImages(albums);
   return res.json({ albums: enriched });
@@ -87,8 +90,8 @@ router.post('/admin', authenticateToken, requireRole(['owner', 'manager']), asyn
   }
 
   const result = await db.prepare(`
-    INSERT INTO albums (title, category, event_date, description, cover_image_url, cover_public_id, external_url, is_active, display_order)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO albums (title, category, event_date, description, cover_image_url, cover_public_id, external_url, is_active, display_order, published_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CASE WHEN ? = 1 THEN to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS') ELSE NULL END)
   `).run(
     title.trim().slice(0, 160),
     category ? String(category).trim().slice(0, 80) : 'Wedding',
@@ -98,7 +101,8 @@ router.post('/admin', authenticateToken, requireRole(['owner', 'manager']), asyn
     cover_public_id ? String(cover_public_id).trim() : null,
     external_url ? String(external_url).trim() : null,
     activeFlag,
-    orderVal
+    orderVal,
+    activeFlag
   );
 
   emitPublicEvent('albums:updated', { action: 'created', id: Number(result.lastInsertRowid), ts: Date.now() });
@@ -139,6 +143,9 @@ router.patch('/admin/:id', authenticateToken, requireRole(['owner', 'manager']),
     await deleteMedia(existing.cover_public_id, 'image').catch(() => {});
   }
 
+  const nextActive = is_active !== undefined ? (is_active === 0 || is_active === false ? 0 : 1) : existing.is_active;
+  const becamePublished = nextActive === 1 && (Number(existing.is_active) === 0 || !existing.published_at);
+
   await db.prepare(`
     UPDATE albums
     SET title = ?,
@@ -150,6 +157,7 @@ router.patch('/admin/:id', authenticateToken, requireRole(['owner', 'manager']),
         external_url = ?,
         is_active = ?,
         display_order = ?,
+        published_at = CASE WHEN ? = 1 THEN to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS') ELSE published_at END,
         updated_at = to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS')
     WHERE id = ?
   `).run(
@@ -160,8 +168,9 @@ router.patch('/admin/:id', authenticateToken, requireRole(['owner', 'manager']),
     cover_image_url !== undefined ? (cover_image_url || null) : existing.cover_image_url,
     cover_public_id !== undefined ? (cover_public_id || null) : existing.cover_public_id,
     external_url !== undefined ? (external_url ? String(external_url).trim() : null) : existing.external_url,
-    is_active !== undefined ? (is_active === 0 || is_active === false ? 0 : 1) : existing.is_active,
+    nextActive,
     display_order !== undefined && Number.isInteger(Number(display_order)) ? Number(display_order) : existing.display_order,
+    becamePublished ? 1 : 0,
     existing.id
   );
 

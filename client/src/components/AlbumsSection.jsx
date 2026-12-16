@@ -46,7 +46,7 @@ export const AlbumsSection = ({ compactHeading = false, limit = null }) => {
         </div>
 
         {loading && (
-          <div className={`grid grid-cols-1 sm:grid-cols-2 ${limit === 4 ? 'lg:grid-cols-4' : 'lg:grid-cols-3'} gap-6`}>
+          <div className={limit === 1 ? 'max-w-[300px] sm:max-w-[320px] mx-auto' : `grid grid-cols-1 sm:grid-cols-2 ${limit === 4 ? 'lg:grid-cols-4' : 'lg:grid-cols-3'} gap-6`}>
             {[1, 2, 3].map((n) => (
               <div key={n} className="rounded-3xl border border-gold-200/60 bg-white overflow-hidden animate-pulse">
                 <div className="h-64 bg-gold-100/60" />
@@ -75,7 +75,7 @@ export const AlbumsSection = ({ compactHeading = false, limit = null }) => {
 
         {!loading && albums.length > 0 && (
           <>
-          <div className={`grid grid-cols-1 sm:grid-cols-2 ${limit === 4 ? 'lg:grid-cols-4' : 'lg:grid-cols-3'} gap-6`}>
+          <div className={limit === 1 ? 'max-w-[300px] sm:max-w-[320px] mx-auto' : `grid grid-cols-1 sm:grid-cols-2 ${limit === 4 ? 'lg:grid-cols-4' : 'lg:grid-cols-3'} gap-6`}>
             {(limit ? albums.slice(0, limit) : albums).map((album) => {
               const cover = album.cover_image_url || album.images?.[0]?.image_url;
               const hasImages = (album.images?.length || 0) > 0;
@@ -176,7 +176,7 @@ export const AlbumsSection = ({ compactHeading = false, limit = null }) => {
                 to="/albums"
                 className="inline-flex items-center gap-2 px-8 py-3.5 rounded-full border border-gold-400 text-charcoal-900 hover:text-white hover:gold-gradient-bg font-semibold text-xs tracking-wider uppercase transition-all shadow-sm"
               >
-                <span>Explore More Albums</span>
+                <span>Explore More</span>
                 <ArrowRight className="w-4 h-4" />
               </Link>
             </div>

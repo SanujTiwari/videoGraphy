@@ -247,6 +247,10 @@ CREATE TABLE IF NOT EXISTS gallery_photos (
   image_url TEXT NOT NULL,
   created_at TEXT DEFAULT to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS')
 );
+ALTER TABLE gallery_photos ADD COLUMN IF NOT EXISTS description TEXT;
+ALTER TABLE gallery_photos ADD COLUMN IF NOT EXISTS is_active INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE gallery_photos ADD COLUMN IF NOT EXISTS display_order INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE gallery_photos ADD COLUMN IF NOT EXISTS published_at TEXT;
 
 ALTER TABLE users ADD COLUMN IF NOT EXISTS backup_email TEXT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS session_version INTEGER NOT NULL DEFAULT 0;
@@ -426,6 +430,11 @@ CREATE TABLE IF NOT EXISTS albums (
   created_at TEXT DEFAULT to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS'),
   updated_at TEXT
 );
+ALTER TABLE albums ADD COLUMN IF NOT EXISTS published_at TEXT;
+ALTER TABLE reviews ADD COLUMN IF NOT EXISTS approved_at TEXT;
+UPDATE gallery_photos SET published_at = created_at WHERE published_at IS NULL AND is_active = 1;
+UPDATE albums SET published_at = created_at WHERE published_at IS NULL AND is_active = 1;
+UPDATE reviews SET approved_at = created_at WHERE approved_at IS NULL AND status = 'approved';
 
 CREATE TABLE IF NOT EXISTS album_images (
   id SERIAL PRIMARY KEY,
@@ -449,6 +458,11 @@ CREATE TABLE IF NOT EXISTS hero_slides (
   created_at TEXT DEFAULT to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS'),
   updated_at TEXT
 );
+ALTER TABLE albums ADD COLUMN IF NOT EXISTS published_at TEXT;
+ALTER TABLE reviews ADD COLUMN IF NOT EXISTS approved_at TEXT;
+UPDATE gallery_photos SET published_at = created_at WHERE published_at IS NULL AND is_active = 1;
+UPDATE albums SET published_at = created_at WHERE published_at IS NULL AND is_active = 1;
+UPDATE reviews SET approved_at = created_at WHERE approved_at IS NULL AND status = 'approved';
 
 ALTER TABLE availability_blocks ADD COLUMN IF NOT EXISTS end_date TEXT;
 ALTER TABLE availability_blocks ADD COLUMN IF NOT EXISTS is_active INTEGER NOT NULL DEFAULT 1;
@@ -468,6 +482,11 @@ CREATE TABLE IF NOT EXISTS social_media_links (
   created_at TEXT DEFAULT to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS'),
   updated_at TEXT
 );
+ALTER TABLE albums ADD COLUMN IF NOT EXISTS published_at TEXT;
+ALTER TABLE reviews ADD COLUMN IF NOT EXISTS approved_at TEXT;
+UPDATE gallery_photos SET published_at = created_at WHERE published_at IS NULL AND is_active = 1;
+UPDATE albums SET published_at = created_at WHERE published_at IS NULL AND is_active = 1;
+UPDATE reviews SET approved_at = created_at WHERE approved_at IS NULL AND status = 'approved';
 
 CREATE TABLE IF NOT EXISTS social_posts (
   id SERIAL PRIMARY KEY,
@@ -486,6 +505,11 @@ CREATE TABLE IF NOT EXISTS social_posts (
   created_at TEXT DEFAULT to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS'),
   updated_at TEXT
 );
+ALTER TABLE albums ADD COLUMN IF NOT EXISTS published_at TEXT;
+ALTER TABLE reviews ADD COLUMN IF NOT EXISTS approved_at TEXT;
+UPDATE gallery_photos SET published_at = created_at WHERE published_at IS NULL AND is_active = 1;
+UPDATE albums SET published_at = created_at WHERE published_at IS NULL AND is_active = 1;
+UPDATE reviews SET approved_at = created_at WHERE approved_at IS NULL AND status = 'approved';
 
 CREATE TABLE IF NOT EXISTS social_post_likes (
   id SERIAL PRIMARY KEY,
@@ -510,6 +534,11 @@ CREATE TABLE IF NOT EXISTS social_post_comments (
   created_at TEXT DEFAULT to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS'),
   updated_at TEXT
 );
+ALTER TABLE albums ADD COLUMN IF NOT EXISTS published_at TEXT;
+ALTER TABLE reviews ADD COLUMN IF NOT EXISTS approved_at TEXT;
+UPDATE gallery_photos SET published_at = created_at WHERE published_at IS NULL AND is_active = 1;
+UPDATE albums SET published_at = created_at WHERE published_at IS NULL AND is_active = 1;
+UPDATE reviews SET approved_at = created_at WHERE approved_at IS NULL AND status = 'approved';
 `;
 async function connectDB() {
     // connectDB applies the base schema; require explicit staging confirmation.
@@ -553,8 +582,9 @@ async function checkSchemaReady() {
         ('studio_settings', 'daily_booking_capacity'), ('studio_settings', 'cloudinary_api_secret'),
         ('availability_blocks', 'block_type'), ('availability_blocks', 'end_date'), ('availability_blocks', 'is_active'),
         ('studio_teams', 'team_type'),
-        ('booking_resource_allocations', 'resource_id'), ('gallery_photos', 'media_type'),
-        ('albums', 'title'), ('albums', 'category'), ('albums', 'event_date'), ('album_images', 'image_url'), ('hero_slides', 'image_url'),
+        ('booking_resource_allocations', 'resource_id'), ('gallery_photos', 'media_type'), ('gallery_photos', 'is_active'), ('gallery_photos', 'published_at'),
+        ('albums', 'title'), ('albums', 'category'), ('albums', 'event_date'), ('albums', 'published_at'), ('album_images', 'image_url'), ('hero_slides', 'image_url'),
+        ('reviews', 'approved_at'),
         ('social_media_links', 'profile_url'), ('social_posts', 'post_url'), ('social_post_likes', 'post_id'), ('social_post_comments', 'comment_text'),
         ('bookings', 'event_start_time'), ('bookings', 'event_types_json'), ('bookings', 'deleted_at'), ('booking_items', 'booking_id'), ('booking_submissions', 'request_hash'),
         ('booking_status_history', 'booking_id'), ('payments', 'booking_id'),

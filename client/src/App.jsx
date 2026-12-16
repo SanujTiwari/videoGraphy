@@ -16,7 +16,7 @@ const Services = lazy(() => import('./pages/Services').then((m) => ({ default: m
 const Packages = lazy(() => import('./pages/Packages').then((m) => ({ default: m.Packages })));
 const Portfolio = lazy(() => import('./pages/Portfolio').then((m) => ({ default: m.Portfolio })));
 const Albums = lazy(() => import('./pages/Albums').then((m) => ({ default: m.Albums })));
-const SocialFootprints = lazy(() => import('./pages/SocialFootprints').then((m) => ({ default: m.SocialFootprints })));
+const Feedback = lazy(() => import('./pages/Feedback').then((m) => ({ default: m.Feedback })));
 const Contact = lazy(() => import('./pages/Contact').then((m) => ({ default: m.Contact })));
 const Track = lazy(() => import('./pages/Track').then((m) => ({ default: m.Track })));
 const Login = lazy(() => import('./pages/Login').then((m) => ({ default: m.Login })));
@@ -56,9 +56,10 @@ function Layout() {
           <Route path="/about" element={<About />}/>
           <Route path="/services" element={<Services />}/>
           <Route path="/packages" element={<Packages />}/>
-          <Route path="/portfolio" element={<Portfolio />}/>
+          <Route path="/gallery" element={<Portfolio />}/>
+          <Route path="/portfolio" element={<Navigate to="/gallery" replace />}/>
           <Route path="/albums" element={<Albums />}/>
-          <Route path="/social-footprints" element={<SocialFootprints />}/>
+          <Route path="/feedback" element={<Feedback />}/>
           <Route path="/contact" element={<Contact />}/>
           <Route path="/track" element={<Track />}/>
           <Route path="/gallery/client/:token" element={<ClientGallery />}/>

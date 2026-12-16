@@ -1,43 +1,60 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
-import { Sparkles, Play, Star, CheckCircle, ChevronRight, HelpCircle, ArrowRight } from 'lucide-react';
+import { Sparkles, Play, CheckCircle, ChevronRight, HelpCircle, ArrowRight, Calendar } from 'lucide-react';
 import { PackageGrid } from '../components/PackageCard';
 import { ServiceCard } from '../components/ServiceCard';
 import { LightboxModal } from '../components/LightboxModal';
 import { HeroSlider } from '../components/HeroSlider';
 import { FeedbackSection } from '../components/FeedbackSection';
 import { AlbumsSection } from '../components/AlbumsSection';
-import { SocialFootprintsSection } from '../components/SocialFootprintsSection';
 import { useBooking } from '../context/BookingContext';
 import { apiRequest, SERVER_URL } from '../api';
+import { subscribeLiveSync } from '../utils/liveSync';
 
 export const Home = () => {
   const { openWizard } = useBooking();
   const [packages, setPackages] = useState([]);
   const [services, setServices] = useState([]);
-  const [reviews, setReviews] = useState([]);
   const [activeLightboxItem, setActiveLightboxItem] = useState(null);
-  const [portfolio, setPortfolio] = useState([]);
+  const [latestGalleryItem, setLatestGalleryItem] = useState(null);
+  const [galleryLoading, setGalleryLoading] = useState(true);
+
+  const fetchLatestGallery = useCallback(async () => {
+    try {
+      const d = await apiRequest(`/gallery?t=${Date.now()}`, { cache: 'no-store' });
+      const first = (d.photos || [])[0];
+      if (first) {
+        setLatestGalleryItem({
+          id: first.id,
+          title: first.title,
+          category: first.category,
+          description: first.description || '',
+          published_at: first.published_at || first.created_at || '',
+          media_type: first.media_type === 'video' ? 'video' : 'photo',
+          url: first.image_url?.startsWith('http') ? first.image_url : SERVER_URL + first.image_url,
+        });
+      } else {
+        setLatestGalleryItem(null);
+      }
+    } catch (err) {
+      console.error('Could not load gallery:', err.message);
+    } finally {
+      setGalleryLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    apiRequest('/packages').then((d) => setPackages(d.packages || [])).catch(() => { });
-    apiRequest('/services').then((d) => setServices(d.services || [])).catch(() => { });
-    apiRequest('/reviews').then((d) => setReviews(d.reviews || [])).catch(() => { });
-    apiRequest('/gallery').then((d) => setPortfolio((d.photos || []).slice(0, 4).map((p) => ({
-      id: p.id,
-      title: p.title,
-      category: p.category,
-      media_type: p.media_type === 'video' ? 'video' : 'photo',
-      url: p.image_url?.startsWith('http') ? p.image_url : SERVER_URL + p.image_url,
-    })))).catch((err) => console.error('Could not load portfolio:', err.message));
-  }, []);
+    apiRequest('/packages').then((d) => setPackages(d.packages || [])).catch(() => {});
+    apiRequest('/services').then((d) => setServices(d.services || [])).catch(() => {});
+    fetchLatestGallery();
+    return subscribeLiveSync('gallery:updated', fetchLatestGallery);
+  }, [fetchLatestGallery]);
 
   return (
     <div className="space-y-24 pb-16">
 
-      {/* HERO SECTION */}
+      {/* 1. HERO SECTION */}
       <section className="relative min-h-[92vh] flex items-center justify-start overflow-hidden text-white">
-        {/* Background Image with Warm Cinematic Overlay */}
         <div className="absolute inset-0 z-0">
           <img
             src="https://images.unsplash.com/photo-1519741497674-611481863552?auto=format&fit=crop&w=2000&q=90"
@@ -48,21 +65,15 @@ export const Home = () => {
         </div>
 
         <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full space-y-6 pt-16 sm:pt-24 pb-12">
-
-
-
-          {/* Main Headline */}
           <h1 className="font-serif text-4xl sm:text-6xl md:text-7xl max-w-4xl font-normal leading-[1.1] text-white">
             Capturing Eternal Memories with{' '}
             <span className="gold-gradient-text italic font-serif">Cinematic Elegance</span>
           </h1>
 
-          {/* Short, Simple, Beautiful Description */}
           <p className="max-w-xl text-white/90 text-sm sm:text-base leading-relaxed font-light">
             From grand royal Baraats to intimate pre-wedding films, we craft timeless visual masterpieces tailored to your wedding story.
           </p>
 
-          {/* Hero CTA Buttons */}
           <div className="flex flex-col sm:flex-row items-center gap-4 pt-4">
             <button
               type="button"
@@ -82,34 +93,34 @@ export const Home = () => {
             </Link>
 
             <Link
-              to="/portfolio"
+              to="/gallery"
               className="w-full sm:w-auto bg-white/5 hover:bg-white/15 text-gold-200 hover:text-white border border-gold-400/20 font-semibold text-xs sm:text-sm tracking-wider uppercase px-6 py-4 rounded-full transition-all flex items-center justify-center gap-2"
             >
-              <span>View Portfolio</span>
+              <span>View Gallery</span>
             </Link>
           </div>
-
         </div>
       </section>
 
-      {/* FEATURED PORTFOLIO GRID */}
-      <section id="portfolio" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 scroll-mt-24">
+      {/* 2. GALLERY - ONLY LATEST ONE ITEM + EXPLORE MORE */}
+      <section id="gallery" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 scroll-mt-24">
         <div className="text-center max-w-2xl mx-auto space-y-3 mb-12">
           <span className="text-xs font-bold uppercase tracking-widest text-gold-600 gold-gradient-text">Visual Masterpieces</span>
-          <h2 className="font-serif text-3xl sm:text-4xl font-bold text-charcoal-900">Featured Wedding Portfolio</h2>
-          <p className="text-xs sm:text-sm text-charcoal-600">Click any photograph or film to view in full quality.</p>
+          <h2 className="font-serif text-3xl sm:text-4xl font-bold text-charcoal-900">Featured Wedding Gallery</h2>
+          <p className="text-xs sm:text-sm text-charcoal-600">Click the photo or video below to view in full quality.</p>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-          {portfolio.map((item) => (
+        {galleryLoading ? (
+          <div className="max-w-[300px] sm:max-w-[320px] mx-auto h-80 rounded-3xl bg-gold-100/50 animate-pulse" />
+        ) : latestGalleryItem ? (
+          <div className="max-w-[300px] sm:max-w-[320px] mx-auto">
             <div
-              key={item.id}
-              onClick={() => setActiveLightboxItem(item)}
+              onClick={() => setActiveLightboxItem(latestGalleryItem)}
               className="group cursor-pointer relative h-80 rounded-3xl overflow-hidden shadow-md hover:shadow-2xl transition-all duration-500"
             >
-              {item.media_type === 'video' ? (
+              {latestGalleryItem.media_type === 'video' ? (
                 <video
-                  src={item.url}
+                  src={latestGalleryItem.url}
                   muted
                   playsInline
                   preload="metadata"
@@ -117,8 +128,8 @@ export const Home = () => {
                 />
               ) : (
                 <img
-                  src={item.url}
-                  alt={item.title}
+                  src={latestGalleryItem.url}
+                  alt={latestGalleryItem.title}
                   className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-700"
                 />
               )}
@@ -127,43 +138,47 @@ export const Home = () => {
               <div className="absolute inset-0 p-6 flex flex-col justify-between text-white">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[10px] font-bold uppercase tracking-widest gold-gradient-bg px-3 py-1 rounded-full w-max shadow-md">
-                    {item.category}
+                    {latestGalleryItem.category}
                   </span>
-                  {item.media_type === 'video' && (
+                  {latestGalleryItem.media_type === 'video' && (
                     <span className="w-9 h-9 rounded-full bg-white/20 backdrop-blur-md border border-white/30 flex items-center justify-center">
                       <Play className="w-4 h-4 fill-white text-white" />
                     </span>
                   )}
                 </div>
                 <div>
-                  <h4 className="font-serif text-lg font-bold group-hover:text-gold-300 transition-colors">{item.title}</h4>
-                  <p className="text-xs opacity-80 mt-1 line-clamp-2">{item.description}</p>
+                  {latestGalleryItem.published_at && (
+                    <p className="text-[11px] text-gold-300 font-semibold flex items-center gap-1 mb-1">
+                      <Calendar className="w-3 h-3" /> {String(latestGalleryItem.published_at).slice(0, 10)}
+                    </p>
+                  )}
+                  <h4 className="font-serif text-lg font-bold group-hover:text-gold-300 transition-colors">{latestGalleryItem.title}</h4>
+                  {latestGalleryItem.description && (
+                    <p className="text-xs opacity-80 mt-1 line-clamp-2">{latestGalleryItem.description}</p>
+                  )}
                 </div>
-                {portfolio.length === 0 && <p className="text-center text-sm text-charcoal-500">Our portfolio will appear here once photos are added.</p>}
               </div>
             </div>
-          ))}
-        </div>
+          </div>
+        ) : (
+          <p className="text-center text-sm text-charcoal-500">Our gallery will appear here once photos are added.</p>
+        )}
 
-        {/* View Full Portfolio Button */}
         <div className="mt-10 text-center">
           <Link
-            to="/portfolio"
+            to="/gallery"
             className="inline-flex items-center gap-2 px-8 py-3.5 rounded-full border border-gold-400 text-charcoal-900 hover:text-white hover:gold-gradient-bg font-semibold text-xs tracking-wider uppercase transition-all shadow-sm"
           >
-            <span>Explore Complete Portfolio Gallery</span>
+            <span>Explore More</span>
             <ArrowRight className="w-4 h-4" />
           </Link>
         </div>
       </section>
 
-      {/* FEATURED WEDDING ALBUMS (BELOW PORTFOLIO) */}
-      <AlbumsSection compactHeading limit={4} />
+      {/* 3. FEATURED WEDDING ALBUMS (ONLY LATEST ONE ALBUM + EXPLORE MORE) */}
+      <AlbumsSection compactHeading limit={1} />
 
-      {/* SOCIAL FOOTPRINTS */}
-      <SocialFootprintsSection limit={3} />
-
-      {/* POPULAR PACKAGES SHOWCASE */}
+      {/* 4. POPULAR PACKAGES SHOWCASE */}
       <section id="packages" className="scroll-animate max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="text-center max-w-2xl mx-auto space-y-3 mb-12">
           <span className="text-xs font-bold uppercase tracking-widest text-gold-600 gold-gradient-text">Transparent Pricing</span>
@@ -174,20 +189,32 @@ export const Home = () => {
         <PackageGrid packages={packages.slice(0, 3)} />
       </section>
 
-      {/* SERVICES OVERVIEW */}
+      {/* 5. SERVICES OVERVIEW */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="text-center max-w-2xl mx-auto space-y-3 mb-12">
           <span className="text-xs font-bold uppercase tracking-widest text-gold-600 gold-gradient-text">Full Spectrum Coverage</span>
-          <h2 className="font-serif text-3xl sm:text-4xl font-bold text-charcoal-900">Dedicated Photography & Media Services</h2>
-          <p className="text-xs sm:text-sm text-charcoal-600">From 4K drones to multi-cam live streams and luxury flush mount albums.</p>
+          <h2 className="font-serif text-3xl sm:text-4xl font-bold text-charcoal-900">Dedicated Photography &amp; Video Services</h2>
+          <p className="text-xs sm:text-sm text-charcoal-600">From 4K drones to multi-cam live coverage and handcrafted wedding albums.</p>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-8">
-          {services.slice(0, 6).map((srv) => (<ServiceCard key={srv.id} id={srv.id} title={srv.title} category={srv.category} description={srv.description} starting_price={srv.starting_price} duration_hours={srv.duration_hours} image_url={srv.image_url} features={srv.features || []} />))}
+          {services.slice(0, 6).map((srv) => (
+            <ServiceCard
+              key={srv.id}
+              id={srv.id}
+              title={srv.title}
+              category={srv.category}
+              description={srv.description}
+              starting_price={srv.starting_price}
+              duration_hours={srv.duration_hours}
+              image_url={srv.image_url}
+              features={srv.features || []}
+            />
+          ))}
         </div>
       </section>
 
-      {/* WHY CHOOSE ANMOL VIDEOGRAPHY */}
+      {/* 6. WHY CHOOSE ANMOL VIDEOGRAPHY & HERO SLIDER */}
       <section className="scroll-animate bg-charcoal-900 text-white py-20 rounded-3xl max-w-7xl mx-auto px-6 sm:px-12 border border-gold-400/30 shadow-2xl">
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 items-center">
           <div className="space-y-6">
@@ -202,18 +229,20 @@ export const Home = () => {
             <div className="space-y-4 pt-2">
               {[
                 { title: '4K Cinema Optics & Drones', desc: 'Sony FX3 cinema bodies, prime lenses, and DJI Mavic 3 Cine drones.' },
-                { title: 'Instant Booking Notifications', desc: 'Studio manager receives real-time SMS, email & WhatsApp alerts for every booking.' },
-                { title: 'Preserved Package Pricing', desc: 'Agreed quotations are locked in database transactions.' },
+                { title: 'Instant Booking Updates', desc: 'Get quick email and WhatsApp confirmation for every wedding inquiry.' },
+                { title: 'Clear Package Pricing', desc: 'Honest, transparent pricing with customizable coverage options.' },
                 { title: 'Handmade Velvet Flush Albums', desc: 'Archival metallic paper albums designed to last generations.' },
-              ].map((item, idx) => (<div key={idx} className="flex items-start gap-3">
-                <div className="w-6 h-6 rounded-full gold-gradient-bg flex items-center justify-center text-white shrink-0 mt-0.5">
-                  <CheckCircle className="w-4 h-4" />
+              ].map((item, idx) => (
+                <div key={idx} className="flex items-start gap-3">
+                  <div className="w-6 h-6 rounded-full gold-gradient-bg flex items-center justify-center text-white shrink-0 mt-0.5">
+                    <CheckCircle className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h5 className="font-semibold text-sm text-gold-300">{item.title}</h5>
+                    <p className="text-xs text-charcoal-400">{item.desc}</p>
+                  </div>
                 </div>
-                <div>
-                  <h5 className="font-semibold text-sm text-gold-300">{item.title}</h5>
-                  <p className="text-xs text-charcoal-400">{item.desc}</p>
-                </div>
-              </div>))}
+              ))}
             </div>
           </div>
 
@@ -221,10 +250,10 @@ export const Home = () => {
         </div>
       </section>
 
-      {/* CUSTOMER FEEDBACK & REVIEWS */}
-      <FeedbackSection />
+      {/* 7. CLIENT FEEDBACK - ONLY LATEST ONE FEEDBACK + VIEW MORE */}
+      <FeedbackSection limit={1} />
 
-      {/* FREQUENTLY ASKED QUESTIONS */}
+      {/* 8. FREQUENTLY ASKED QUESTIONS */}
       <section className="scroll-animate max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="text-center space-y-3 mb-12">
           <span className="text-xs font-bold uppercase tracking-widest text-gold-600 gold-gradient-text">Got Questions?</span>
@@ -235,19 +264,21 @@ export const Home = () => {
           {[
             { q: 'How early should we book Anmol VideoGraphy for our wedding?', a: 'We recommend booking 3 to 6 months in advance for auspicious wedding dates to guarantee date availability and crew allocation.' },
             { q: 'What is the required advance deposit to confirm a booking?', a: 'A 30% advance deposit is required to lock your wedding date in our official calendar. The remaining balance is payable on or before event completion.' },
-            { q: 'Can we customize our selected package with extra drone or albums?', a: 'Yes! Our multi-step booking wizard allows complete customization with optional add-ons like extra candid photographers, drones, Jimmy Jib cranes, or parent albums.' },
-            { q: 'How do we track our booking request after submission?', a: 'You receive a unique Booking Reference Code (e.g. #AV-2026-1001). You can track live status, payment receipts, and download PDF invoices anytime on our Track Booking page.' },
-          ].map((faq, i) => (<div key={i} className="bg-white p-6 rounded-2xl border border-gold-200 shadow-sm space-y-2">
-            <h4 className="font-serif font-bold text-base text-charcoal-900 flex items-center gap-2">
-              <HelpCircle className="w-5 h-5 text-gold-500 shrink-0" /> {faq.q}
-            </h4>
-            <p className="text-xs text-charcoal-600 leading-relaxed pl-7">{faq.a}</p>
-          </div>))}
+            { q: 'Can we customize our selected package with extra drone or albums?', a: 'Yes! Our booking form allows complete customization with optional add-ons like extra candid photographers, drones, Jimmy Jib cranes, or parent albums.' },
+            { q: 'How do we track our booking request after submission?', a: 'You receive a unique Booking Reference Code. You can track live status, payment receipts, and download PDF invoices anytime on our Track Booking page.' },
+          ].map((faq, i) => (
+            <div key={i} className="bg-white p-6 rounded-2xl border border-gold-200 shadow-sm space-y-2">
+              <h4 className="font-serif font-bold text-base text-charcoal-900 flex items-center gap-2">
+                <HelpCircle className="w-5 h-5 text-gold-500 shrink-0" /> {faq.q}
+              </h4>
+              <p className="text-xs text-charcoal-600 leading-relaxed pl-7">{faq.a}</p>
+            </div>
+          ))}
         </div>
       </section>
 
       {/* LIGHTBOX MODAL */}
       <LightboxModal item={activeLightboxItem} onClose={() => setActiveLightboxItem(null)} />
-
-    </div>);
+    </div>
+  );
 };

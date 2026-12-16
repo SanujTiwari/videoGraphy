@@ -35,7 +35,7 @@ const db = {
       if (sql.includes('SELECT * FROM hero_slides WHERE id = ?')) {
         return state.slides.find((s) => s.id === Number(args[0])) || null;
       }
-      if (sql.includes('SELECT id FROM reviews WHERE id = ?')) {
+      if (sql.includes('FROM reviews WHERE id = ?')) {
         return state.reviews.find((r) => r.id === Number(args[0])) || null;
       }
       if (sql.includes('SELECT * FROM availability_blocks WHERE id = ?')) {
@@ -50,7 +50,7 @@ const db = {
       return null;
     },
     all: async (...args) => {
-      if (sql.includes('FROM albums WHERE is_active = 1')) {
+      if (sql.includes('FROM albums') && sql.includes('WHERE is_active = 1')) {
         return state.albums.filter((a) => a.is_active === 1);
       }
       if (sql.includes('FROM albums ORDER BY')) {
@@ -171,11 +171,15 @@ const db = {
         return { lastInsertRowid: id };
       }
       if (sql.includes('UPDATE reviews')) {
-        const rev = state.reviews.find((r) => r.id === Number(args[3]));
+        const rev = state.reviews.find((r) => r.id === Number(args[args.length - 1]));
         if (rev) {
           if (args[0] !== null) rev.status = args[0];
           if (args[1] !== null) rev.is_featured = args[1];
           if (args[2] !== null) rev.reply = args[2];
+          if (args[3] !== null) rev.customer_name = args[3];
+          if (args[4] !== null) rev.event_type = args[4];
+          if (args[5] !== null) rev.rating = args[5];
+          if (args[6] !== null) rev.comment = args[6];
         }
         return { changes: 1 };
       }

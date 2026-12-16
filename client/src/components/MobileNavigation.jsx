@@ -15,7 +15,7 @@ export function MobileNavigation() {
     ? [
         { label: 'Home', to: '/', Icon: Home, active: location.pathname === '/' },
         { label: 'Packages', to: '/packages', Icon: Package, active: location.pathname === '/packages' },
-        { label: 'Gallery', to: '/portfolio', Icon: Camera, active: location.pathname === '/portfolio' },
+        { label: 'Gallery', to: '/gallery', Icon: Camera, active: location.pathname === '/gallery' || location.pathname === '/portfolio' },
         { label: 'Track', to: '/track', Icon: Search, active: location.pathname === '/track' },
         { label: 'Sign In', to: '/login', Icon: LogIn, active: location.pathname === '/login' },
       ]
@@ -30,7 +30,7 @@ export function MobileNavigation() {
     : [
         { label: 'Home', to: '/', Icon: Home, active: location.pathname === '/' },
         { label: 'Bookings', to: '/portal?tab=bookings', Icon: CalendarDays, active: location.pathname === '/portal' && (!currentTab || currentTab === 'bookings') },
-        { label: 'Gallery', to: '/portfolio', Icon: Camera, active: location.pathname === '/portfolio' },
+        { label: 'Gallery', to: '/gallery', Icon: Camera, active: location.pathname === '/gallery' || location.pathname === '/portfolio' },
         { label: 'Updates', to: '/portal?tab=notifications', Icon: Bell, active: location.pathname === '/portal' && currentTab === 'notifications' },
         { label: 'Profile', to: '/portal?tab=profile', Icon: User, active: location.pathname === '/portal' && currentTab === 'profile' },
       ];
