@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { apiRequest } from '../api';
 import { useAuth } from '../context/AuthContext';
 import { subscribeLiveSync } from '../utils/liveSync';
 import { SocialPlatformIcon, getPlatformMeta } from './SocialPlatformIcon';
 import { BrandLogo } from './BrandLogo';
-import { Heart, MessageCircle, ExternalLink, Play, Send, Flag, Sparkles } from 'lucide-react';
+import { Heart, MessageCircle, ExternalLink, Play, Send, Flag, Sparkles, ArrowRight } from 'lucide-react';
 
 function getGuestId() {
   if (typeof window === 'undefined') return 'guest';
@@ -319,7 +320,7 @@ function SocialPostCard({ post, user, guestId, onPostMutated }) {
   );
 }
 
-export const SocialFootprintsSection = () => {
+export const SocialFootprintsSection = ({ limit = null }) => {
   const { user } = useAuth();
   const guestId = useMemo(() => getGuestId(), []);
   const [posts, setPosts] = useState([]);
@@ -415,16 +416,29 @@ export const SocialFootprintsSection = () => {
       )}
 
       {!loading && posts.length > 0 && (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 items-start">
-          {posts.map((post) => (
-            <SocialPostCard
-              key={post.id}
-              post={post}
-              user={user}
-              guestId={guestId}
-            />
-          ))}
-        </div>
+        <>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 items-start">
+            {(limit ? posts.slice(0, limit) : posts).map((post) => (
+              <SocialPostCard
+                key={post.id}
+                post={post}
+                user={user}
+                guestId={guestId}
+              />
+            ))}
+          </div>
+
+          {limit && (
+            <div className="text-center mt-10">
+              <Link
+                to="/social-footprints"
+                className="inline-flex items-center gap-2 px-8 py-3.5 rounded-full border border-gold-400 text-charcoal-900 hover:text-white hover:gold-gradient-bg font-semibold text-xs tracking-wider uppercase transition-all shadow-sm"
+              >
+                Explore More Social Footprints <ArrowRight className="w-4 h-4" />
+              </Link>
+            </div>
+          )}
+        </>
       )}
     </section>
   );

@@ -140,10 +140,28 @@ function enrichPost(row) {
 // GET /api/social/links - Active footer social media links
 router.get("/links", async (_req, res) => {
   res.set("Cache-Control", NO_CACHE);
-  const links = await db.prepare(
-    "SELECT id, platform, label, profile_url, display_order FROM social_media_links WHERE is_active = 1 ORDER BY display_order ASC, id ASC"
+  const allRows = await db.prepare(
+    "SELECT id, platform, label, profile_url, is_active, display_order FROM social_media_links ORDER BY display_order ASC, id ASC"
   ).all();
-  return res.json({ links });
+  const links = allRows
+    .filter((r) => Number(r.is_active) === 1)
+    .map(({ id, platform, label, profile_url, display_order }) => ({
+      id,
+      platform,
+      label,
+      profile_url,
+      display_order,
+    }));
+  const activePlatforms = new Set(links.map((l) => String(l.platform || "").toLowerCase()));
+  const hiddenPlatforms = Array.from(
+    new Set(
+      allRows
+        .filter((r) => Number(r.is_active) !== 1)
+        .map((r) => String(r.platform || "").toLowerCase())
+        .filter((p) => p && !activePlatforms.has(p))
+    )
+  );
+  return res.json({ links, hiddenPlatforms });
 });
 
 // GET /api/social/posts - Published Social Footprints feed with like & comment counts

@@ -43,6 +43,11 @@ export const SocialMediaManager = () => {
     profile_url: '',
     is_active: 1,
   });
+  const [quickUrls, setQuickUrls] = useState({
+    instagram: '',
+    facebook: '',
+    youtube: '',
+  });
 
   // Social Footprints post form
   const [editingPostId, setEditingPostId] = useState(null);
@@ -67,7 +72,13 @@ export const SocialMediaManager = () => {
         apiRequest('/social/admin/analytics'),
         apiRequest(`/social/admin/comments${commentFilter !== 'all' ? `?status=${commentFilter}` : ''}`),
       ]);
-      setLinks(linksRes.links || []);
+      const loadedLinks = linksRes.links || [];
+      setLinks(loadedLinks);
+      setQuickUrls({
+        instagram: loadedLinks.find((l) => l.platform === 'instagram')?.profile_url || '',
+        facebook: loadedLinks.find((l) => l.platform === 'facebook')?.profile_url || '',
+        youtube: loadedLinks.find((l) => l.platform === 'youtube')?.profile_url || '',
+      });
       setPosts(postsRes.posts || []);
       setAnalytics(analyticsRes.analytics || null);
       setComments(commentsRes.comments || []);
@@ -79,6 +90,40 @@ export const SocialMediaManager = () => {
   useEffect(() => {
     loadAll();
   }, [commentFilter]);
+
+  const saveQuickProfiles = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    setError('');
+    setMessage('');
+    try {
+      for (const platform of ['instagram', 'facebook', 'youtube']) {
+        const url = String(quickUrls[platform] || '').trim();
+        const existing = links.find((l) => l.platform === platform);
+        if (!url) continue;
+        if (existing) {
+          if (existing.profile_url !== url || !existing.is_active) {
+            await apiRequest(`/social/admin/links/${existing.id}`, {
+              method: 'PATCH',
+              body: JSON.stringify({ profile_url: url, is_active: 1 }),
+            });
+          }
+        } else {
+          await apiRequest('/social/admin/links', {
+            method: 'POST',
+            body: JSON.stringify({ platform, profile_url: url, is_active: 1 }),
+          });
+        }
+      }
+      setMessage('Footer social media profile links updated.');
+      notifyLiveSync('social:updated');
+      loadAll();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   // --- Profile Links Handlers ---
   const saveLink = async (e) => {
@@ -361,6 +406,41 @@ export const SocialMediaManager = () => {
       {/* SUB-TAB 1: FOOTER PROFILE LINKS */}
       {subTab === 'profiles' && (
         <div className="space-y-6">
+          <form onSubmit={saveQuickProfiles} className={box}>
+            <div className="border-b border-gold-200/60 pb-3">
+              <h3 className="font-serif text-xl font-bold text-charcoal-900 flex items-center gap-2">
+                <Share2 className="w-5 h-5 text-gold-600" />
+                Footer Social Media Profiles (Instagram, Facebook &amp; YouTube)
+              </h3>
+              <p className="text-xs text-charcoal-500 mt-1">
+                Clients can click these icons in the website footer to visit your official profiles directly.
+              </p>
+            </div>
+            <div className="grid md:grid-cols-3 gap-4">
+              {[
+                { key: 'instagram', label: 'Instagram Profile URL', placeholder: 'https://instagram.com/anmolvideography' },
+                { key: 'facebook', label: 'Facebook Profile / Page URL', placeholder: 'https://facebook.com/anmolvideography' },
+                { key: 'youtube', label: 'YouTube Channel URL', placeholder: 'https://youtube.com/@anmolvideography' },
+              ].map((item) => (
+                <div key={item.key}>
+                  <label className={labelClass}>{item.label}</label>
+                  <input
+                    type="url"
+                    className={inputClass}
+                    placeholder={item.placeholder}
+                    value={quickUrls[item.key]}
+                    onChange={(e) => setQuickUrls({ ...quickUrls, [item.key]: e.target.value })}
+                  />
+                </div>
+              ))}
+            </div>
+            <div className="flex justify-end">
+              <button disabled={busy} className="gold-gradient-bg text-white px-6 py-2.5 rounded-full text-xs font-bold flex items-center gap-1.5">
+                <Check className="w-4 h-4" /> Save Footer Profile Links
+              </button>
+            </div>
+          </form>
+
           <form onSubmit={saveLink} className={box}>
             <div className="flex items-center justify-between border-b border-gold-200/60 pb-3">
               <h3 className="font-serif text-xl font-bold text-charcoal-900 flex items-center gap-2">

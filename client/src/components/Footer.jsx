@@ -11,11 +11,13 @@ export const Footer = () => {
     const studio = useStudioSettings();
     const whatsapp = studio?.whatsapp_number?.replace(/\D/g, '');
     const [socialLinks, setSocialLinks] = useState([]);
+    const [hiddenPlatforms, setHiddenPlatforms] = useState([]);
 
     const fetchSocialLinks = useCallback(async () => {
       try {
         const d = await apiRequest(`/social/links?t=${Date.now()}`, { cache: 'no-store' });
         setSocialLinks(Array.isArray(d?.links) ? d.links : []);
+        setHiddenPlatforms(Array.isArray(d?.hiddenPlatforms) ? d.hiddenPlatforms : []);
       } catch {
         // Keep current links on transient failure
       }
@@ -51,26 +53,48 @@ export const Footer = () => {
               </p>
               
               {/* Dynamic Social Media Links managed from Admin Dashboard */}
-              {socialLinks.length > 0 && (
-                <div className="flex flex-wrap items-center gap-3 pt-2">
-                  {socialLinks.map((link) => {
-                    const meta = getPlatformMeta(link.platform);
-                    return (
-                      <a
-                        key={link.id}
-                        href={link.profile_url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        aria-label={link.label || meta.name}
-                        title={link.label || `Visit Anmol VideoGraphy on ${meta.name}`}
-                        className={`w-10 h-10 rounded-full bg-charcoal-800 border border-gold-400/20 flex items-center justify-center text-gold-400 hover:text-white ${meta.hoverBg} hover:border-transparent transition-all shadow-sm`}
-                      >
-                        <SocialPlatformIcon platform={link.platform} className="w-5 h-5" />
-                      </a>
-                    );
-                  })}
-                </div>
-              )}
+              {(() => {
+                const activeMap = new Set(socialLinks.map((l) => String(l.platform || '').toLowerCase()));
+                const hiddenSet = new Set(hiddenPlatforms.map((p) => String(p || '').toLowerCase()));
+                const coreDefaults = ['instagram', 'facebook', 'youtube']
+                  .filter((p) => !activeMap.has(p) && !hiddenSet.has(p))
+                  .map((p) => ({ id: `unconfigured-${p}`, platform: p, profile_url: null }));
+                const displayLinks = [...socialLinks, ...coreDefaults];
+                if (displayLinks.length === 0) return null;
+
+                return (
+                  <div className="flex flex-wrap items-center gap-3 pt-2">
+                    {displayLinks.map((link) => {
+                      const meta = getPlatformMeta(link.platform);
+                      if (!link.profile_url) {
+                        return (
+                          <span
+                            key={link.id}
+                            aria-label={`${meta.name} profile link not set yet`}
+                            title={`${meta.name} profile link can be added from Admin Dashboard → Social Media`}
+                            className="w-10 h-10 rounded-full bg-charcoal-800/70 border border-gold-400/15 flex items-center justify-center text-charcoal-400 cursor-default opacity-70"
+                          >
+                            <SocialPlatformIcon platform={link.platform} className="w-5 h-5" />
+                          </span>
+                        );
+                      }
+                      return (
+                        <a
+                          key={link.id}
+                          href={link.profile_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          aria-label={link.label || meta.name}
+                          title={link.label || `Visit Anmol VideoGraphy on ${meta.name}`}
+                          className={`w-10 h-10 rounded-full bg-charcoal-800 border border-gold-400/20 flex items-center justify-center text-gold-400 hover:text-white ${meta.hoverBg} hover:border-transparent transition-all shadow-sm`}
+                        >
+                          <SocialPlatformIcon platform={link.platform} className="w-5 h-5" />
+                        </a>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
             </div>
 
             {/* Quick Links */}

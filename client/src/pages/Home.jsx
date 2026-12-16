@@ -161,7 +161,7 @@ export const Home = () => {
       <AlbumsSection compactHeading limit={4} />
 
       {/* SOCIAL FOOTPRINTS */}
-      <SocialFootprintsSection />
+      <SocialFootprintsSection limit={3} />
 
       {/* POPULAR PACKAGES SHOWCASE */}
       <section id="packages" className="scroll-animate max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
