@@ -457,6 +457,59 @@ ALTER TABLE bookings ADD COLUMN IF NOT EXISTS event_types_json TEXT;
 ALTER TABLE bookings ADD COLUMN IF NOT EXISTS deleted_at TEXT;
 ALTER TABLE albums ADD COLUMN IF NOT EXISTS category TEXT DEFAULT 'Wedding';
 ALTER TABLE albums ADD COLUMN IF NOT EXISTS event_date TEXT;
+
+CREATE TABLE IF NOT EXISTS social_media_links (
+  id SERIAL PRIMARY KEY,
+  platform TEXT NOT NULL,
+  label TEXT,
+  profile_url TEXT NOT NULL,
+  is_active INTEGER NOT NULL DEFAULT 1,
+  display_order INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT DEFAULT to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS'),
+  updated_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS social_posts (
+  id SERIAL PRIMARY KEY,
+  platform TEXT NOT NULL,
+  post_url TEXT NOT NULL,
+  embed_type TEXT NOT NULL DEFAULT 'post',
+  caption TEXT NOT NULL,
+  description TEXT,
+  thumbnail_url TEXT,
+  thumbnail_public_id TEXT,
+  status TEXT NOT NULL DEFAULT 'published',
+  is_featured INTEGER NOT NULL DEFAULT 0,
+  comments_enabled INTEGER NOT NULL DEFAULT 1,
+  display_order INTEGER NOT NULL DEFAULT 0,
+  published_at TEXT,
+  created_at TEXT DEFAULT to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS'),
+  updated_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS social_post_likes (
+  id SERIAL PRIMARY KEY,
+  post_id INTEGER NOT NULL REFERENCES social_posts(id) ON DELETE CASCADE,
+  user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+  guest_identifier TEXT,
+  created_at TEXT DEFAULT to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS')
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS social_post_likes_user_uq
+  ON social_post_likes (post_id, user_id) WHERE user_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS social_post_likes_guest_uq
+  ON social_post_likes (post_id, guest_identifier) WHERE guest_identifier IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS social_post_comments (
+  id SERIAL PRIMARY KEY,
+  post_id INTEGER NOT NULL REFERENCES social_posts(id) ON DELETE CASCADE,
+  user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  guest_name TEXT NOT NULL,
+  comment_text TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'approved',
+  created_at TEXT DEFAULT to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS'),
+  updated_at TEXT
+);
 `;
 async function connectDB() {
     // connectDB applies the base schema; require explicit staging confirmation.
@@ -502,6 +555,7 @@ async function checkSchemaReady() {
         ('studio_teams', 'team_type'),
         ('booking_resource_allocations', 'resource_id'), ('gallery_photos', 'media_type'),
         ('albums', 'title'), ('albums', 'category'), ('albums', 'event_date'), ('album_images', 'image_url'), ('hero_slides', 'image_url'),
+        ('social_media_links', 'profile_url'), ('social_posts', 'post_url'), ('social_post_likes', 'post_id'), ('social_post_comments', 'comment_text'),
         ('bookings', 'event_start_time'), ('bookings', 'event_types_json'), ('bookings', 'deleted_at'), ('booking_items', 'booking_id'), ('booking_submissions', 'request_hash'),
         ('booking_status_history', 'booking_id'), ('payments', 'booking_id'),
         ('notifications', 'payload_json'), ('notification_deliveries', 'status'), ('notification_deliveries', 'purpose')

@@ -8,8 +8,9 @@ import { AvailabilityManager } from '../components/AvailabilityManager';
 import { AlbumManager } from '../components/AlbumManager';
 import { HeroSliderManager } from '../components/HeroSliderManager';
 import { FeedbackManager } from '../components/FeedbackManager';
+import { SocialMediaManager } from '../components/SocialMediaManager';
 const STATUSES = ['pending', 'under_review', 'awaiting_advance', 'confirmed', 'in_progress', 'editing', 'album_production', 'ready_for_delivery', 'completed', 'rejected', 'cancelled'];
-const TABS = ['overview', 'bookings', 'packages', 'photos', 'albums', 'slider', 'feedback', 'availability', 'notifications', 'inquiries', 'settings'];
+const TABS = ['overview', 'bookings', 'packages', 'photos', 'albums', 'slider', 'social', 'feedback', 'availability', 'notifications', 'inquiries', 'settings'];
 const money = (n) => `₹${Number(n || 0).toLocaleString()}`;
 const label = (s) => String(s).replace(/_/g, ' ');
 export const AdminDashboard = () => {
@@ -31,6 +32,7 @@ export const AdminDashboard = () => {
       {tab === 'photos' && <Photos />}
       {tab === 'albums' && <AlbumManager />}
       {tab === 'slider' && <HeroSliderManager />}
+      {tab === 'social' && <SocialMediaManager />}
       {tab === 'feedback' && <FeedbackManager />}
       {tab === 'availability' && <AvailabilityManager />}
       {tab === 'settings' && <AdminSettings />}

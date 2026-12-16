@@ -7,6 +7,7 @@ import { LightboxModal } from '../components/LightboxModal';
 import { HeroSlider } from '../components/HeroSlider';
 import { FeedbackSection } from '../components/FeedbackSection';
 import { AlbumsSection } from '../components/AlbumsSection';
+import { SocialFootprintsSection } from '../components/SocialFootprintsSection';
 import { useBooking } from '../context/BookingContext';
 import { apiRequest, SERVER_URL } from '../api';
 
@@ -158,6 +159,9 @@ export const Home = () => {
 
       {/* FEATURED WEDDING ALBUMS (BELOW PORTFOLIO) */}
       <AlbumsSection compactHeading limit={4} />
+
+      {/* SOCIAL FOOTPRINTS */}
+      <SocialFootprintsSection />
 
       {/* POPULAR PACKAGES SHOWCASE */}
       <section id="packages" className="scroll-animate max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">

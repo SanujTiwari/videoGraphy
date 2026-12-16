@@ -1,33 +1,30 @@
-import React from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Camera, Phone, Mail, MapPin, MessageCircle, Heart } from 'lucide-react';
 import { useStudioSettings } from '../context/useStudioSettings';
 import { BrandLogo } from './BrandLogo';
-
-// Crisp official vector logos for social platforms
-const InstagramIcon = ({ className = "w-4 h-4" }) => (
-  <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <rect width="20" height="20" x="2" y="2" rx="5" ry="5"/>
-    <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"/>
-    <line x1="17.5" x2="17.51" y1="6.5" y2="6.5"/>
-  </svg>
-);
-
-const FacebookIcon = ({ className = "w-4 h-4" }) => (
-  <svg className={className} viewBox="0 0 24 24" fill="currentColor">
-    <path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"/>
-  </svg>
-);
-
-const YoutubeIcon = ({ className = "w-4 h-4" }) => (
-  <svg className={className} viewBox="0 0 24 24" fill="currentColor">
-    <path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/>
-  </svg>
-);
+import { SocialPlatformIcon, getPlatformMeta } from './SocialPlatformIcon';
+import { apiRequest } from '../api';
+import { subscribeLiveSync } from '../utils/liveSync';
 
 export const Footer = () => {
     const studio = useStudioSettings();
     const whatsapp = studio?.whatsapp_number?.replace(/\D/g, '');
+    const [socialLinks, setSocialLinks] = useState([]);
+
+    const fetchSocialLinks = useCallback(async () => {
+      try {
+        const d = await apiRequest(`/social/links?t=${Date.now()}`, { cache: 'no-store' });
+        setSocialLinks(Array.isArray(d?.links) ? d.links : []);
+      } catch {
+        // Keep current links on transient failure
+      }
+    }, []);
+
+    useEffect(() => {
+      fetchSocialLinks();
+      return subscribeLiveSync('social:updated', fetchSocialLinks);
+    }, [fetchSocialLinks]);
     return (
       <footer className="bg-charcoal-900 text-ivory-100 pt-16 pb-8 border-t border-gold-400/30">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -53,39 +50,27 @@ export const Footer = () => {
                 Capturing eternal wedding memories with cinematic film craft, grand aerial views, and candid photo storytelling across Jharkhand and India.
               </p>
               
-              {/* Social Media Links with authentic logos */}
-              <div className="flex items-center space-x-3 pt-2">
-                <a
-                  href="https://instagram.com"
-                  target="_blank"
-                  rel="noreferrer"
-                  aria-label="Instagram"
-                  title="Follow us on Instagram"
-                  className="w-10 h-10 rounded-full bg-charcoal-800 border border-gold-400/20 flex items-center justify-center text-gold-400 hover:text-white hover:bg-gradient-to-tr hover:from-amber-600 hover:via-rose-600 hover:to-purple-600 hover:border-transparent transition-all shadow-sm"
-                >
-                  <InstagramIcon className="w-5 h-5"/>
-                </a>
-                <a
-                  href="https://facebook.com"
-                  target="_blank"
-                  rel="noreferrer"
-                  aria-label="Facebook"
-                  title="Connect on Facebook"
-                  className="w-10 h-10 rounded-full bg-charcoal-800 border border-gold-400/20 flex items-center justify-center text-gold-400 hover:text-white hover:bg-[#1877F2] hover:border-transparent transition-all shadow-sm"
-                >
-                  <FacebookIcon className="w-4 h-4"/>
-                </a>
-                <a
-                  href="https://youtube.com"
-                  target="_blank"
-                  rel="noreferrer"
-                  aria-label="YouTube"
-                  title="Watch our films on YouTube"
-                  className="w-10 h-10 rounded-full bg-charcoal-800 border border-gold-400/20 flex items-center justify-center text-gold-400 hover:text-white hover:bg-[#FF0000] hover:border-transparent transition-all shadow-sm"
-                >
-                  <YoutubeIcon className="w-5 h-5"/>
-                </a>
-              </div>
+              {/* Dynamic Social Media Links managed from Admin Dashboard */}
+              {socialLinks.length > 0 && (
+                <div className="flex flex-wrap items-center gap-3 pt-2">
+                  {socialLinks.map((link) => {
+                    const meta = getPlatformMeta(link.platform);
+                    return (
+                      <a
+                        key={link.id}
+                        href={link.profile_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label={link.label || meta.name}
+                        title={link.label || `Visit Anmol VideoGraphy on ${meta.name}`}
+                        className={`w-10 h-10 rounded-full bg-charcoal-800 border border-gold-400/20 flex items-center justify-center text-gold-400 hover:text-white ${meta.hoverBg} hover:border-transparent transition-all shadow-sm`}
+                      >
+                        <SocialPlatformIcon platform={link.platform} className="w-5 h-5" />
+                      </a>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             {/* Quick Links */}
